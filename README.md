@@ -7,6 +7,8 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - Build nets from regular polygons, custom irregular polygons, supported triangle inputs, and Catalan solid face presets.
 - Edit in both 2D and 3D, with linked selection and tool parity across views.
 - Use rotate, link, reflect, lasso, bucket, and three magnet modes for folding and gluing constraints.
+- Link separate nets into one body: they stay apart in 2D and in print, and fold together in 3D.
+- Import meshes, check and repair them, and unfold them into as few nets without overlaps as can be found, or into more nets that get larger on the page.
 - Preview advanced magnet constructions with circle/intersection guides in 3D.
 - Customize shortcuts, dark/light themes, and several UI behaviors in Settings.
 - Print selected faces or whole nets with paper layout tools, glue tabs, fit/optimize actions, and SVG export.
@@ -24,7 +26,10 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 - `Esc`: return to normal selection / cancel current tool.
 - `R`: rotate selected face component.
-- `L`: link two edges.
+- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well.
+- `Ctrl+Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge.
+- `Alt+L`: show every group of linked nets in its own color.
+- `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
 - `B`: bucket fill selected target face.
 - `Ctrl+L`: lasso selection.
@@ -38,10 +43,17 @@ All shortcuts are remappable in the Settings menu.
 ## File Actions
 
 - `Ctrl+O`: open a saved PolyLab JSON file.
+- `Ctrl+I`: import a mesh (STL, OBJ, OFF, PLY, 3MF, AMF, GLB/GLTF, DAE, FBX, 3DS, WRL, VTK/VTP, or the two CSV files from Export Mesh).
 - `Ctrl+S`: save to the current JSON file.
 - `Ctrl+Shift+S`: save as a new JSON file.
 - `Ctrl+E`: export mesh CSV data.
 - `Ctrl+P`: open the print/export dialog.
+
+Files can also be dropped anywhere on the window.
+
+## Importing And Rearranging Nets
+
+Both dialogs search on several processor cores and show the best result so far, which can be used at any time. The slider chooses between the fewest nets and up to 12 more that are arranged to get as large as possible on an A4 page.
 
 ## Print / Export
 
@@ -50,8 +62,9 @@ The print dialog supports:
 - A4, A3, and Letter paper sizes.
 - Centimeter or inch output scaling.
 - Margin and line-thickness control.
-- Fit and Optimize actions for packing onto the page.
-- Optional glue tabs, including a shared-3D tab strategy.
+- Fit and Optimize actions for scaling and turning everything to the page.
+- Arrange Nets, which moves and turns the printed nets so that they get as large as possible on the chosen paper.
+- Optional glue tabs, including a shared-3D tab strategy. An edge shared by two linked nets gets a tab on one of them.
 - Print and SVG export.
 
 The mesh export dialog supports:

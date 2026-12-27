@@ -325,7 +325,7 @@ export function generateTriangleFromSides(a: number, b: number, c: number): Poin
 }
 
 export function generateKite(sideA: number, sideB: number, apexAngleDeg: number): Point2D[] | null {
-  if (sideA <= 0 || sideB <= 0) return null;
+  if (sideA <= 0 || sideB <= 0 || apexAngleDeg <= 0 || apexAngleDeg >= 360) return null;
   const halfAngle = (apexAngleDeg * Math.PI) / 360;
   const halfWidth = sideA * Math.sin(halfAngle);
   const topHeight = sideA * Math.cos(halfAngle);
@@ -899,14 +899,7 @@ export function compute3DLayout(net: PolyNet, rootId?: string): { items: { face:
     root = net.faces[rootId];
   }
   
-  const adj: Record<string, Array<{ neighborId: string, connId: string }>> = {};
-  faces.forEach(f => adj[f.id] = []);
-  
-  net.connections.forEach(c => {
-    if (adj[c.faceAId]) adj[c.faceAId].push({ neighborId: c.faceBId, connId: c.id });
-    if (adj[c.faceBId]) adj[c.faceBId].push({ neighborId: c.faceAId, connId: c.id });
-  });
-
+  const { byFace } = getConnectionIndex(net);
   const worldMatrices: Record<string, Mat4> = {};
   const visited = new Set<string>();
   const queue = [root.id];
@@ -926,24 +919,21 @@ export function compute3DLayout(net: PolyNet, rootId?: string): { items: { face:
     const pFace = net.faces[pid];
     const pMatrix = worldMatrices[pid];
 
-    const neighbors = adj[pid] || [];
-    for (const item of neighbors) {
-      const cid = item.neighborId;
+    for (const conn of byFace.get(pid) || []) {
+      const cid = conn.faceAId === pid ? conn.faceBId : conn.faceAId;
       if (visited.has(cid)) continue;
 
       const cFace = net.faces[cid];
       if (!cFace) continue;
 
-      const Mp_2d = from2DTo3D(pFace.transform.x, pFace.transform.y, pFace.transform.rotation);
-      const Mc_2d = from2DTo3D(cFace.transform.x, cFace.transform.y, cFace.transform.rotation);
-      
-      // Relative transform in 2D
-      const H_flat = matMul4(invert2DIn3D(Mp_2d), Mc_2d);
-
-      const conn = net.connections.find(c => c.id === item.connId);
-      if (!conn) continue;
-
       const pEdgeIdx = (conn.faceAId === pid) ? conn.edgeAIndex : conn.edgeBIndex;
+      const cEdgeIdx = (conn.faceAId === pid) ? conn.edgeBIndex : conn.edgeAIndex;
+
+      // Relative transform in 2D. Separate nets lie apart in 2D, so the child is taken as if its edge touched the parent's.
+      const cTransform = conn.separate ? getAlignTransform(cFace, cEdgeIdx, pFace, pEdgeIdx) : cFace.transform;
+      const Mp_2d = from2DTo3D(pFace.transform.x, pFace.transform.y, pFace.transform.rotation);
+      const Mc_2d = from2DTo3D(cTransform.x, cTransform.y, cTransform.rotation);
+      const H_flat = matMul4(invert2DIn3D(Mp_2d), Mc_2d);
       
       const v1 = pFace.def.vertices[pEdgeIdx];
       const v2 = pFace.def.vertices[(pEdgeIdx + 1) % pFace.def.vertices.length];
@@ -1077,11 +1067,8 @@ function getFaceVertex3D(face: PlacedFace, matrix: Mat4, vertexIndex: number): P
   return applyMatrix4({ x: vertex.x, y: vertex.y, z: 0 }, matrix);
 }
 
-function getConnectionForFaceEdge(net: PolyNet, faceId: string, edgeIndex: number): Connection | null {
-  return net.connections.find(c =>
-    (c.faceAId === faceId && c.edgeAIndex === edgeIndex) ||
-    (c.faceBId === faceId && c.edgeBIndex === edgeIndex)
-  ) || null;
+export function getConnectionForFaceEdge(net: PolyNet, faceId: string, edgeIndex: number): Connection | null {
+  return getConnectionIndex(net).byEdge.get(faceEdgeRefKey(faceId, edgeIndex)) || null;
 }
 
 function getOtherFaceId(conn: Connection, faceId: string): string {
@@ -1119,6 +1106,9 @@ export function build3DCoincidenceGraph(net: PolyNet, rootId?: string): Coincide
 
   const vertexGroups: VertexCoincidenceGroup[] = [];
   const vertexGroupByMemberKey: Record<string, string> = {};
+  // Grid of group indices. A cell is twice the tolerance, so a match always lies in a neighbouring cell, even after the group's average drifts.
+  const groupGrid = new Map<string, number[]>();
+  const cellOf = (value: number) => Math.floor(value / (2 * MAGNET_VERTEX_EPSILON));
 
   Object.values(net.faces).forEach(face => {
     const matrix = matrices[face.id];
@@ -1127,12 +1117,22 @@ export function build3DCoincidenceGraph(net: PolyNet, rootId?: string): Coincide
 
     face.def.vertices.forEach((_, vertexIndex) => {
       const point = getFaceVertex3D(face, matrix, vertexIndex);
-      let group = vertexGroups.find(candidate =>
-        candidate.id.startsWith(`vg-${componentKey}-`) &&
-        distance3(candidate.point, point) <= MAGNET_VERTEX_EPSILON
-      );
+      const cell = [cellOf(point.x), cellOf(point.y), cellOf(point.z)];
+      let groupIndex = Infinity;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dz = -1; dz <= 1; dz += 1) {
+            for (const index of groupGrid.get(`${componentKey}|${cell[0] + dx}|${cell[1] + dy}|${cell[2] + dz}`) || []) {
+              if (index < groupIndex && distance3(vertexGroups[index].point, point) <= MAGNET_VERTEX_EPSILON) groupIndex = index;
+            }
+          }
+        }
+      }
+      let group = vertexGroups[groupIndex];
 
       if (!group) {
+        const cellKey = `${componentKey}|${cell.join('|')}`;
+        groupGrid.set(cellKey, [...(groupGrid.get(cellKey) || []), vertexGroups.length]);
         group = {
           id: `vg-${componentKey}-${vertexGroups.length}`,
           point,
@@ -3063,23 +3063,67 @@ export function getFaceCentroid(face: PlacedFace): Point2D {
   return { x: sumX / n, y: sumY / n };
 }
 
-export function getConnectedComponent(net: PolyNet, startFaceId: string): Set<string> {
-  const visited = new Set<string>();
-  const queue = [startFaceId];
-  visited.add(startFaceId);
+interface ConnectionIndex {
+  byFace: Map<string, Connection[]>;
+  byEdge: Map<string, Connection>;
+}
 
-  while (queue.length > 0) {
-    const currentId = queue.shift()!;
-    const connections = (net.connections || []).filter(c => c.faceAId === currentId || c.faceBId === currentId);
+const connectionIndexCache = new WeakMap<Connection[], ConnectionIndex>();
+
+// Connection lists are never changed in place, so the index lives as long as the list does.
+export function getConnectionIndex(net: PolyNet): ConnectionIndex {
+  const connections = net.connections || [];
+  let index = connectionIndexCache.get(connections);
+  if (!index) {
+    index = { byFace: new Map(), byEdge: new Map() };
     for (const conn of connections) {
-      const neighborId = conn.faceAId === currentId ? conn.faceBId : conn.faceAId;
-      if (neighborId && !visited.has(neighborId) && net.faces[neighborId]) {
-        visited.add(neighborId);
-        queue.push(neighborId);
+      for (const [faceId, edgeIndex] of [[conn.faceAId, conn.edgeAIndex], [conn.faceBId, conn.edgeBIndex]] as [string, number][]) {
+        const faceConnections = index.byFace.get(faceId);
+        if (faceConnections) faceConnections.push(conn);
+        else index.byFace.set(faceId, [conn]);
+        const key = faceEdgeRefKey(faceId, edgeIndex);
+        if (!index.byEdge.has(key)) index.byEdge.set(key, conn);
       }
+    }
+    connectionIndexCache.set(connections, index);
+  }
+  return index;
+}
+
+function collectComponent(net: PolyNet, startFaceId: string, includeSeparate: boolean): Set<string> {
+  const { byFace } = getConnectionIndex(net);
+  const visited = new Set<string>([startFaceId]);
+  // A Set also iterates over members added during the loop.
+  for (const currentId of visited) {
+    for (const conn of byFace.get(currentId) || []) {
+      if (conn.separate && !includeSeparate) continue;
+      const neighborId = conn.faceAId === currentId ? conn.faceBId : conn.faceAId;
+      if (neighborId && net.faces[neighborId]) visited.add(neighborId);
     }
   }
   return visited;
+}
+
+/** Everything that forms one body in 3D, including separate nets linked to it. */
+export function getConnectedComponent(net: PolyNet, startFaceId: string): Set<string> {
+  return collectComponent(net, startFaceId, true);
+}
+
+/** One net in 2D: the faces that lie and move together on the canvas. */
+export function getPlanarComponent(net: PolyNet, startFaceId: string): Set<string> {
+  return collectComponent(net, startFaceId, false);
+}
+
+export function getAllComponents(net: PolyNet, component: (net: PolyNet, faceId: string) => Set<string>): Set<string>[] {
+  const seen = new Set<string>();
+  const components: Set<string>[] = [];
+  Object.keys(net.faces).forEach(faceId => {
+    if (seen.has(faceId)) return;
+    const faces = component(net, faceId);
+    faces.forEach(id => seen.add(id));
+    components.push(faces);
+  });
+  return components;
 }
 
 export function getAlignTransform(
@@ -3101,17 +3145,47 @@ export function mirrorPolyNet(net: PolyNet, faceIds: string[]) {
   });
   cx /= faceIds.length; cy /= faceIds.length;
 
+  // Reversing the vertices renumbers the edges, so every reference to them has to follow.
+  const mirrored = new Set(faceIds);
+  const mirrorEdge = <T extends number | null>(faceId: string | null, edgeIndex: T): T => {
+    if (edgeIndex === null || !faceId || !mirrored.has(faceId)) return edgeIndex;
+    const count = net.faces[faceId].def.vertices.length;
+    return ((2 * count - 2 - edgeIndex) % count) as T;
+  };
+
   const newFaces = { ...net.faces };
   faceIds.forEach(id => {
     const f = newFaces[id];
-    const newVerts = f.def.vertices.map(v => ({ x: -v.x, y: v.y })).reverse(); 
+    const newVerts = f.def.vertices.map(v => ({ x: -v.x, y: v.y })).reverse();
     newFaces[id] = {
       ...f,
+      parentEdgeIndex: mirrorEdge(f.parentId, f.parentEdgeIndex),
+      myEdgeIndex: mirrorEdge(id, f.myEdgeIndex),
       def: { ...f.def, vertices: newVerts },
       transform: { x: cx - (f.transform.x - cx), y: f.transform.y, rotation: -f.transform.rotation }
     };
   });
-  return { ...net, faces: newFaces };
+  const newConnections = net.connections.map(c => ({
+    ...c,
+    edgeAIndex: mirrorEdge(c.faceAId, c.edgeAIndex),
+    edgeBIndex: mirrorEdge(c.faceBId, c.edgeBIndex)
+  }));
+  return { ...net, faces: newFaces, connections: newConnections };
+}
+
+/** Mirrors everything that is one body in 3D with the given faces. Each of its nets stays at its place on the canvas. */
+export function mirrorLinkedNets(net: PolyNet, faceIds: Set<string>): PolyNet {
+  const remaining = new Set<string>();
+  faceIds.forEach(id => {
+    if (!remaining.has(id)) getConnectedComponent(net, id).forEach(faceId => remaining.add(faceId));
+  });
+  let mirrored = net;
+  for (const faceId of remaining) {
+    const planar = getPlanarComponent(net, faceId);
+    planar.forEach(id => remaining.delete(id));
+    mirrored = mirrorPolyNet(mirrored, Array.from(planar));
+  }
+  return mirrored;
 }
 
 export function isPointInRect(p: Point2D, r1: Point2D, r2: Point2D) {

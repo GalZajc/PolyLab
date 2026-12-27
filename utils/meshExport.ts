@@ -16,7 +16,8 @@ export interface MeshExportData {
   primitiveCount: number;
 }
 
-const DEFAULT_VERTEX_TOLERANCE = 1e-10;
+// Corners that meet in 3D differ by the rounding of every fold between them, which adds up in large nets. An edge is 60 long.
+const DEFAULT_VERTEX_TOLERANCE = 0.02;
 
 function formatCsvNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
@@ -80,9 +81,26 @@ export function buildMeshExportData(
   const vertices: Point3D[] = [];
   const indexRows: number[][] = [];
 
+  const grid = new Map<string, number[]>();
+  const cellOf = (value: number) => Math.floor(value / tolerance);
+  const findVertex = (point: Point3D) => {
+    const [x, y, z] = [cellOf(point.x), cellOf(point.y), cellOf(point.z)];
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dz = -1; dz <= 1; dz += 1) {
+          const match = (grid.get(`${x + dx}|${y + dy}|${z + dz}`) || []).find(index => samePointWithinTolerance(vertices[index], point, tolerance));
+          if (match !== undefined) return match;
+        }
+      }
+    }
+    const key = `${x}|${y}|${z}`;
+    grid.set(key, [...(grid.get(key) || []), vertices.length]);
+    return -1;
+  };
+
   const registerVertex = (point: Point3D) => {
     if (options.deduplicateVertices) {
-      const existingIndex = vertices.findIndex(existingPoint => samePointWithinTolerance(existingPoint, point, tolerance));
+      const existingIndex = findVertex(point);
       if (existingIndex >= 0) {
         return existingIndex;
       }

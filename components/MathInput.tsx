@@ -13,6 +13,40 @@ const formatNumber = (value: number) => {
   return value.toPrecision(17);
 };
 
+/** The value of a number or an expression such as 1/2 or sqrt(3), or null when it has none. */
+export const evaluateExpression = (expr: string): number | null => {
+  try {
+    let sanitized = expr.toLowerCase().trim();
+    if (!sanitized) return null;
+    
+    // Replace constants
+    sanitized = sanitized.replace(/\bpi\b/g, 'Math.PI');
+    sanitized = sanitized.replace(/\be\b/g, 'Math.E');
+    
+    // Replace functions
+    const funcs = ['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'abs', 'pow', 'log', 'exp', 'floor', 'ceil', 'round'];
+    funcs.forEach(f => {
+        sanitized = sanitized.replace(new RegExp(`\\b${f}\\b`, 'g'), `Math.${f}`);
+    });
+    
+    // Allow math operators, parens, and numbers
+    if (/[^0-9\.\+\-\*\/\(\)\s\^Math\._\,]/.test(sanitized)) return null;
+
+    // Handle caret for power
+    sanitized = sanitized.replace(/\^/g, '**');
+
+    const fn = new Function(`return ${sanitized};`);
+    const result = fn();
+    
+    if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
+      return result;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+};
+
 export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit, className }) => {
   const [strVal, setStrVal] = useState(formatNumber(value));
   const [error, setError] = useState(false);
@@ -25,43 +59,10 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit,
     }
   }, [value]);
 
-  const evaluate = (expr: string): number | null => {
-    try {
-      let sanitized = expr.toLowerCase().trim();
-      if (!sanitized) return null;
-      
-      // Replace constants
-      sanitized = sanitized.replace(/\bpi\b/g, 'Math.PI');
-      sanitized = sanitized.replace(/\be\b/g, 'Math.E');
-      
-      // Replace functions
-      const funcs = ['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'abs', 'pow', 'log', 'exp', 'floor', 'ceil', 'round'];
-      funcs.forEach(f => {
-          sanitized = sanitized.replace(new RegExp(`\\b${f}\\b`, 'g'), `Math.${f}`);
-      });
-      
-      // Allow math operators, parens, and numbers
-      if (/[^0-9\.\+\-\*\/\(\)\s\^Math\._\,]/.test(sanitized)) return null;
-
-      // Handle caret for power
-      sanitized = sanitized.replace(/\^/g, '**');
-
-      const fn = new Function(`return ${sanitized};`);
-      const result = fn();
-      
-      if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
-        return result;
-      }
-      return null;
-    } catch (e) {
-      return null;
-    }
-  };
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setStrVal(val);
-    const res = evaluate(val);
+    const res = evaluateExpression(val);
     
     // If valid, update parent immediately for live feedback
     if (res !== null) {
@@ -82,7 +83,7 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit,
   };
 
   const handleBlur = () => {
-    const res = evaluate(strVal);
+    const res = evaluateExpression(strVal);
     if (res !== null) {
         setError(false);
         setStrVal(formatNumber(res));

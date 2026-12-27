@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { PolyNet, PlacedFace, ShapeType, Connection, Point2D, MagnetEdge, MagnetMode, MagnetVertex } from './types';
+import { PolyNet, PlacedFace, ShapeType, Connection, Point2D, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from './types';
 import { Toolbar } from './components/Toolbar';
 import { Canvas2D } from './components/Canvas2D';
 import { Viewer3D } from './components/Viewer3D';
@@ -9,13 +9,18 @@ import { CalculatorPopup } from './components/CalculatorPopup';
 import { PrintModal } from './components/PrintModal';
 import { ColorPickerPopup } from './components/ColorPickerPopup';
 import { ExportMeshModal } from './components/ExportMeshModal';
+import { ImportMeshModal } from './components/ImportMeshModal';
+import { UnfoldDialog } from './components/UnfoldDialog';
 import { 
-  vecAdd, getConnectedComponent, getAlignTransform, mirrorPolyNet, 
+  vecAdd, getConnectedComponent, getPlanarComponent, getAllComponents, getConnectionForFaceEdge, getAlignTransform, mirrorLinkedNets, 
   compute3DLayout, parseCustomShape, solveMagnetFold, solveMagnetFoldByHingesAndVertices, solveMagnetFoldByHingesAndEdges, edgesHaveMatchingLength, areFaceDefinitionsEquivalent,
   getRegularMagnetGuidePreview, getVertexMagnetGuidePreview, getEdgeMagnetGuidePreview, MagnetGuidePreview3D
 } from './utils/math';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, ShortcutAction, ShortcutDefinition, formatShortcut, matchesShortcut, shortcutToId } from './utils/shortcuts';
 import { buildMeshExportData } from './utils/meshExport';
+import { isMeshFile } from './utils/meshFiles';
+import { createSourceFromNet, getBounds, moveFaces, NetSource } from './utils/meshToNet';
+import { distinctColors } from './utils/colors';
 import { Cuboid, Calculator } from 'lucide-react';
 
 // Helper type for History
@@ -26,7 +31,6 @@ interface HistoryItem {
 }
 
 type ThemeMode = 'light' | 'dark';
-type ToolName = 'select' | 'link' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
 type SurfaceThemeMode = 'light' | 'dark' | 'custom';
 type ThemeSettings = {
   ui: ThemeMode;
@@ -63,6 +67,12 @@ interface PivotRequest {
   nonce: number;
 }
 
+/** Asks the views to show the given faces completely. */
+interface FitRequest {
+  faceIds: string[];
+  nonce: number;
+}
+
 interface MagnetPreviewState {
   request: MagnetSolveRequest;
   preview: MagnetGuidePreview3D;
@@ -71,6 +81,7 @@ interface MagnetPreviewState {
 
 const TWO_PI = Math.PI * 2;
 const REGULAR_POLYGON_EPSILON = 1e-3;
+const IMPORT_GAP = 120; // between the existing nets and imported ones
 const SETTINGS_STORAGE_KEY = 'polylab-settings-v1';
 
 const mod = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
@@ -288,6 +299,7 @@ const App: React.FC = () => {
   const [showCalculator, setShowCalculator] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showExportMeshModal, setShowExportMeshModal] = useState(false);
+  const [importFiles, setImportFiles] = useState<File[] | null>(null); // null = the import dialog is closed
   const saveFileHandleRef = useRef<any | null>(null);
   const bucketPreviewNetRef = useRef<PolyNet | null>(null);
   const loadFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -295,6 +307,10 @@ const App: React.FC = () => {
   // Persistent 3D Root
   const [active3DNetRoot, setActive3DNetRoot] = useState<string | null>(null);
   const [pivotRequest, setPivotRequest] = useState<PivotRequest | null>(null);
+  const [rearrangement, setRearrangement] = useState<{ net: PolyNet; source: NetSource } | null>(null); // open while the net stays the same
+  const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
+  const [showNetGroups, setShowNetGroups] = useState(false);
+  const groupColorIndexRef = useRef(new Map<string, number>());
 
   // View Layout
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -520,15 +536,7 @@ const App: React.FC = () => {
     }
 
     if (activeTool === 'flip') {
-      const idsToFlip = selectedFaceIds.size > 0 ? selectedFaceIds : new Set([faceId]);
-      const allIds = new Set<string>();
-      idsToFlip.forEach(id => {
-        const component = getConnectedComponent(net, id);
-        component.forEach(componentId => allIds.add(componentId));
-      });
-      if (allIds.size > 0) {
-        pushHistory(mirrorPolyNet(net, Array.from(allIds)));
-      }
+      pushHistory(mirrorLinkedNets(net, selectedFaceIds.size > 0 ? selectedFaceIds : new Set([faceId])));
       return;
     }
 
@@ -537,7 +545,7 @@ const App: React.FC = () => {
       return;
     }
 
-    if (activeTool === 'link' || activeTool === 'lasso' || activeTool === 'magnet') {
+    if (activeTool === 'link' || activeTool === 'linkNets' || activeTool === 'lasso' || activeTool === 'magnet') {
       handleSelectFaceNormally(faceId, multi, true);
       return;
     }
@@ -651,6 +659,8 @@ const App: React.FC = () => {
     setShowCalculator(false);
     setShowPrintModal(false);
     setShowExportMeshModal(false);
+    setImportFiles(null);
+    setRearrangement(null);
     setActiveTool('select');
     if (hasSelection) {
       pushHistory(net, new Set(), new Set());
@@ -879,7 +889,7 @@ const App: React.FC = () => {
     const newFaces = { ...net.faces };
     const idsToMove = new Set<string>();
     ids.forEach(id => {
-       getConnectedComponent(net, id).forEach(componentId => idsToMove.add(componentId));
+       getPlanarComponent(net, id).forEach(componentId => idsToMove.add(componentId));
     });
 
     idsToMove.forEach(id => {
@@ -916,10 +926,10 @@ const App: React.FC = () => {
   const handleRotateAbs = (valDeg: number) => {
       if (selectedFaceIds.size === 0) return;
       
-      // Rotate connected component
+      // Rotate the whole net
       const allIds = new Set<string>();
       selectedFaceIds.forEach(id => {
-          const comp = getConnectedComponent(net, id);
+          const comp = getPlanarComponent(net, id);
           comp.forEach(cid => allIds.add(cid));
       });
       const ids = Array.from(allIds);
@@ -956,8 +966,20 @@ const App: React.FC = () => {
        alert('Only equal-length edges can glue together.');
        return;
      }
-     const sourceComp = getConnectedComponent(net, faceAId);
-     if (sourceComp.has(faceBId)) { alert("Already connected!"); return; }
+     // Two nets that already are one body in 3D can only be glued in 2D along the edge that links them.
+     const linked = getConnectionForFaceEdge(net, faceAId, edgeAIdx);
+     const gluesLink = activeTool === 'link' && !!linked?.separate && linked === getConnectionForFaceEdge(net, faceBId, edgeBIdx);
+     if (!gluesLink && getConnectedComponent(net, faceAId).has(faceBId)) { alert("Already connected!"); return; }
+     if (activeTool === 'linkNets') {
+       setActive3DNetRoot(faceAId);
+       pushHistory({ ...net, connections: [...net.connections, {
+         id: Math.random().toString(36).substr(2,9),
+         faceAId: faceBId, edgeAIndex: edgeBIdx,
+         faceBId: faceAId, edgeBIndex: edgeAIdx, foldAngle: 0, separate: true
+       }] });
+       return;
+     }
+     const sourceComp = getPlanarComponent(net, faceAId);
      const sourceFace = net.faces[faceAId];
      const targetFace = net.faces[faceBId];
      const transform = getAlignTransform(sourceFace, edgeAIdx, targetFace, edgeBIdx);
@@ -976,11 +998,11 @@ const App: React.FC = () => {
      const newConn: Connection = {
         id: Math.random().toString(36).substr(2,9),
         faceAId: faceBId, edgeAIndex: edgeBIdx,
-        faceBId: faceAId, edgeBIndex: edgeAIdx, foldAngle: 0
+        faceBId: faceAId, edgeBIndex: edgeAIdx, foldAngle: gluesLink ? linked!.foldAngle : 0
      };
      newFaces[faceAId] = { ...newFaces[faceAId], parentId: faceBId, parentEdgeIndex: edgeBIdx, myEdgeIndex: edgeAIdx };
      setActive3DNetRoot(faceAId);
-     pushHistory({ faces: newFaces, connections: [...net.connections, newConn] });
+     pushHistory({ faces: newFaces, connections: [...net.connections.filter(conn => !gluesLink || conn !== linked), newConn] });
   };
   
   const handleFlipSelection = (ids: Set<string>) => {
@@ -989,13 +1011,8 @@ const App: React.FC = () => {
      if (firstFaceId) {
        focus3DNetOnFace(firstFaceId);
      }
-     const allIds = new Set<string>();
-     ids.forEach(id => {
-         const comp = getConnectedComponent(net, id);
-         comp.forEach(cid => allIds.add(cid));
-     });
-     if (allIds.size > 0) {
-        pushHistory(mirrorPolyNet(net, Array.from(allIds)));
+     if (ids.size > 0) {
+        pushHistory(mirrorLinkedNets(net, ids));
      }
   };
 
@@ -1026,12 +1043,7 @@ const App: React.FC = () => {
   }, [pushHistory, selectedConnIds, selectedFaceIds]);
 
   const selectedRootId = useMemo(() => selectedFaceIds.size > 0 ? Array.from(selectedFaceIds)[0] : undefined, [selectedFaceIds]);
-  const isHingeEdge = useCallback((edge: MagnetEdge) => (
-    net.connections.some(conn =>
-      (conn.faceAId === edge.faceId && conn.edgeAIndex === edge.edgeIndex) ||
-      (conn.faceBId === edge.faceId && conn.edgeBIndex === edge.edgeIndex)
-    )
-  ), [net.connections]);
+  const isHingeEdge = useCallback((edge: MagnetEdge) => !!getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex), [net]);
 
   const get3DRootId = useCallback((candidateNet: PolyNet = net) => {
     if (active3DNetRoot && candidateNet.faces[active3DNetRoot]) return active3DNetRoot;
@@ -1262,6 +1274,9 @@ const App: React.FC = () => {
 
   // ---------------- MAGNET TOOL LOGIC ----------------
   const handleMagnetSelect = useCallback((faceId: string, edgeIdx: number) => {
+    // Both sides of a link between nets are the same hinge.
+    const link = getConnectionForFaceEdge(net, faceId, edgeIdx);
+    if (link?.separate) [faceId, edgeIdx] = [link.faceAId, link.edgeAIndex];
     setLastMagnetAction(null);
     focus3DNetOnFace(faceId);
     const clickedEdge = { faceId, edgeIndex: edgeIdx };
@@ -1327,7 +1342,7 @@ const App: React.FC = () => {
         hingeEdges: [nextHinges[0], nextHinges[1]]
       });
     }
-  }, [commitMagnetRequest, focus3DNetOnFace, isHingeEdge, magnetEdgeTargetsConfirmed, magnetMode, magnetRequiresEnter, selectedMagnetEdges, selectedMagnetTargetEdges]);
+  }, [commitMagnetRequest, focus3DNetOnFace, isHingeEdge, net, magnetEdgeTargetsConfirmed, magnetMode, magnetRequiresEnter, selectedMagnetEdges, selectedMagnetTargetEdges]);
 
   const handleMagnetSelectVertex = useCallback((faceId: string, vertexIdx: number) => {
     if (magnetMode !== 'vertex' || selectedMagnetEdges.length !== 2) return;
@@ -1365,6 +1380,127 @@ const App: React.FC = () => {
       const newConns = net.connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
       return { faces: newFaces, connections: newConns };
   }, [get3DRootId, net, show3D]);
+
+  // One color per group of linked nets. A group keeps its color while others are linked or taken apart.
+  const groupColors = useMemo(() => {
+    if (!showNetGroups) return null;
+    const groups = getAllComponents(net, getConnectedComponent);
+    const known = groupColorIndexRef.current;
+    const taken = new Set<number>();
+    const indices = groups.map(group => {
+      for (const faceId of group) {
+        const index = known.get(faceId);
+        if (index !== undefined && !taken.has(index)) {
+          taken.add(index);
+          return index;
+        }
+      }
+      return -1;
+    });
+    let next = 0;
+    indices.forEach((index, i) => {
+      if (index >= 0) return;
+      while (taken.has(next)) next += 1;
+      taken.add(next);
+      indices[i] = next;
+    });
+    const palette = distinctColors(Math.max(0, ...indices) + 1);
+    const colors = new Map<string, string>();
+    known.clear();
+    groups.forEach((group, i) => group.forEach(faceId => {
+      known.set(faceId, indices[i]);
+      colors.set(faceId, palette[indices[i]]);
+    }));
+    return colors;
+  }, [net, showNetGroups]);
+
+  const openNetFile = useCallback(async (file: File, asEdit: boolean) => {
+    let opened: PolyNet;
+    try {
+      const data = JSON.parse(await file.text());
+      opened = { faces: data.faces || {}, connections: data.connections || [] };
+    } catch (error) {
+      console.error(error);
+      alert('Invalid JSON');
+      return;
+    }
+    saveFileHandleRef.current = null;
+    if (asEdit) {
+      pushHistory(opened, new Set(), new Set());
+    } else {
+      setNet(opened);
+      setHistory([{ net: opened, selFaces: new Set(), selConns: new Set() }]);
+      setHistoryIndex(0);
+    }
+    setFaceColorOverrides({});
+    setActive3DNetRoot(Object.keys(opened.faces)[0] || null);
+  }, [pushHistory]);
+
+  const addImportedNet = useCallback((imported: PolyNet) => {
+    const faces = Object.values(imported.faces);
+    const existing = Object.values(net.faces);
+    if (existing.length > 0) {
+      const [before, added] = [getBounds(existing), getBounds(faces)];
+      moveFaces(faces, before.maxX + IMPORT_GAP - added.minX, before.minY - added.minY);
+    }
+    setImportFiles(null);
+    setLastMagnetAction(null);
+    setActive3DNetRoot(faces[0].id);
+    pushHistory({ faces: { ...net.faces, ...imported.faces }, connections: [...net.connections, ...imported.connections] }, new Set(), new Set());
+    setFitRequest(previous => ({ faceIds: faces.map(face => face.id), nonce: (previous?.nonce || 0) + 1 }));
+  }, [net, pushHistory]);
+
+  // Lays the selected bodies out again, or all of them, with their shape in 3D unchanged.
+  const startRearranging = useCallback(() => {
+    const chosen = new Set(selectedFaceIds);
+    net.connections.forEach(conn => { if (selectedConnIds.has(conn.id)) chosen.add(conn.faceAId); });
+    const source = createSourceFromNet(net, chosen);
+    if (source.joins.length > 0) setRearrangement({ net, source });
+  }, [net, selectedConnIds, selectedFaceIds]);
+
+  const applyRearrangement = useCallback((arranged: PolyNet) => {
+    const faces = Object.values(arranged.faces);
+    const others = Object.values(net.faces).filter(face => !arranged.faces[face.id]);
+    const [before, after] = [getBounds(faces.map(face => net.faces[face.id])), getBounds(faces)];
+    let [x, y] = [before.minX, before.minY];
+    if (others.length > 0) {
+      const taken = getBounds(others);
+      const isInTheWay = x < taken.maxX && taken.minX < x + after.maxX - after.minX && y < taken.maxY && taken.minY < y + after.maxY - after.minY;
+      if (isInTheWay) [x, y] = [taken.maxX + IMPORT_GAP, taken.minY];
+    }
+    moveFaces(faces, x - after.minX, y - after.minY);
+    setRearrangement(null);
+    setLastMagnetAction(null);
+    pushHistory({
+      faces: { ...net.faces, ...arranged.faces },
+      connections: [...net.connections.filter(conn => !arranged.faces[conn.faceAId]), ...arranged.connections]
+    }, new Set(), new Set());
+    setFitRequest(previous => ({ faceIds: faces.map(face => face.id), nonce: (previous?.nonce || 0) + 1 }));
+  }, [net, pushHistory]);
+
+  // Files dropped anywhere on the window: a saved net opens, anything with a mesh goes to the import dialog.
+  useEffect(() => {
+    const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
+    const handleDragOver = (event: DragEvent) => {
+      if (hasFiles(event)) event.preventDefault();
+    };
+    const handleDrop = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      const files = Array.from(event.dataTransfer!.files);
+      const meshes = files.filter(file => isMeshFile(file.name));
+      const saved = files.find(file => file.name.toLowerCase().endsWith('.json'));
+      if (meshes.length > 0) setImportFiles(meshes);
+      else if (saved) void openNetFile(saved, true);
+      else if (files.length > 0) alert(`PolyLab cannot read ${files[0].name}.`);
+    };
+    window.addEventListener('dragover', handleDragOver);
+    window.addEventListener('drop', handleDrop);
+    return () => {
+      window.removeEventListener('dragover', handleDragOver);
+      window.removeEventListener('drop', handleDrop);
+    };
+  }, [openNetFile]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1424,6 +1560,21 @@ const App: React.FC = () => {
         loadFileInputRef.current?.click();
         return;
       }
+      if (matchesShortcut(e, shortcuts.importMesh)) {
+        e.preventDefault();
+        setImportFiles([]);
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.rearrangeNets)) {
+        e.preventDefault();
+        startRearranging();
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.netGroupsView)) {
+        e.preventDefault();
+        setShowNetGroups(prev => !prev);
+        return;
+      }
       if (matchesShortcut(e, shortcuts.lassoTool)) {
         e.preventDefault();
         activateTool('lasso');
@@ -1457,6 +1608,11 @@ const App: React.FC = () => {
       if (matchesShortcut(e, shortcuts.linkTool)) {
         e.preventDefault();
         activateTool('link');
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.linkNetsTool)) {
+        e.preventDefault();
+        activateTool('linkNets');
         return;
       }
       if (matchesShortcut(e, shortcuts.magnetTool)) {
@@ -1523,7 +1679,7 @@ const App: React.FC = () => {
                  const root = net.faces[Array.from(selectedFaceIds)[0]];
                  if (root) {
                     e.preventDefault();
-                    const comp = getConnectedComponent(net, root.id);
+                    const comp = getPlanarComponent(net, root.id);
                     const dir: 1 | -1 = e.key === 'ArrowRight' ? 1 : -1;
                     const delta = useEdgeAlignedRotation && !isRegularPolygonFace(root)
                       ? getNextEdgeAlignedDelta(root, dir)
@@ -1562,6 +1718,7 @@ const App: React.FC = () => {
     handleToggle3D,
     net,
     magnetRequiresEnter,
+    startRearranging,
     saveNetJson,
     setShowExportMeshModal,
     selectedConnIds,
@@ -1654,23 +1811,12 @@ const App: React.FC = () => {
         }}
         onExportMesh={() => setShowExportMeshModal(true)}
         onLoad={(e) => {
-              const file = e.target.files?.[0];
-             if (file) {
-               saveFileHandleRef.current = null;
-               const r = new FileReader();
-               r.onload = (ev) => {
-                 try { 
-                     const data = JSON.parse(ev.target?.result as string);
-                     setNet({ faces: data.faces || {}, connections: data.connections || [] }); 
-                     setHistory([{ net: { faces: data.faces || {}, connections: data.connections || [] }, selFaces: new Set(), selConns: new Set() }]); 
-                     setHistoryIndex(0);
-                     setFaceColorOverrides({});
-                     setActive3DNetRoot(Object.keys(data.faces || {})[0] || null);
-                 } catch(e){ console.error(e); alert("Invalid JSON"); }
-               };
-               r.readAsText(file);
-             }
+             const file = e.target.files?.[0];
+             if (file) void openNetFile(file, false);
+             e.target.value = '';
         }}
+        onImportMesh={() => setImportFiles([])}
+        onRearrangeNets={startRearranging}
         loadInputRef={loadFileInputRef}
         activeTool={activeTool}
         onSelectTool={activateTool}
@@ -1709,6 +1855,7 @@ const App: React.FC = () => {
         {activeTool !== 'select' && (
           <div className="absolute top-4 left-4 z-20 bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium pointer-events-none">
              {activeTool === 'link' && "Select Source Edge, then Target Edge"}
+             {activeTool === 'linkNets' && "Select an edge on each net: they join in 3D and stay separate in 2D"}
              {activeTool === 'rotate' && "Click a face to select, then use slider or arrow keys"}
              {activeTool === 'flip' && "Click a face to reflect its component"}
              {activeTool === 'lasso' && "Draw around faces to select"}
@@ -1741,6 +1888,8 @@ const App: React.FC = () => {
               hoveredEdge={hoveredEdge} setHoveredEdge={setHoveredEdge}
               theme={themes.canvas2d}
               customBackgroundColor={customThemeColors.canvas2d}
+              groupColors={groupColors}
+              fitRequest={fitRequest}
             />
           </div>
           
@@ -1777,6 +1926,8 @@ const App: React.FC = () => {
                     hoveredEdge={hoveredEdge} setHoveredEdge={setHoveredEdge}
                     backgroundTheme={themes.view3d}
                     customBackgroundColor={customThemeColors.view3d}
+                    faceColor={previewRootId ? groupColors?.get(previewRootId) : undefined}
+                    fitRequest={fitRequest}
                   />
               </div>
             </>
@@ -1912,6 +2063,28 @@ const App: React.FC = () => {
           onClose={() => setShowExportMeshModal(false)}
           onExportVertices={exportMeshVerticesCsv}
           onExportIndices={exportMeshIndicesCsv}
+        />
+      )}
+
+      {rearrangement?.net === net && (
+        <UnfoldDialog
+          uiTheme={themes.ui}
+          title="Rearrange Nets"
+          subtitle="The same shape in 3D, cut into other nets."
+          actionLabel="Rearrange"
+          source={rearrangement.source}
+          onClose={() => setRearrangement(null)}
+          onUse={applyRearrangement}
+        />
+      )}
+
+      {importFiles && (
+        <ImportMeshModal
+          uiTheme={themes.ui}
+          files={importFiles}
+          onFilesChange={setImportFiles}
+          onClose={() => setImportFiles(null)}
+          onImport={addImportedNet}
         />
       )}
     </div>

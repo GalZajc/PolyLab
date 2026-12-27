@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaceDefinition, ShapeType } from '../types';
-import { MagnetMode } from '../types';
+import { MagnetMode, ToolName } from '../types';
 import {
   Download,
   Upload,
@@ -25,6 +25,7 @@ import {
   createTriangleFaceDefinition,
   getShapeDefinition
 } from '../utils/math';
+import { MenuPanel } from './MenuPanel';
 import { ShapeBuilderPopup } from './ShapeBuilderPopup';
 import { SettingsPopup } from './SettingsPopup';
 import { ShortcutAction, ShortcutDefinition } from '../utils/shortcuts';
@@ -37,10 +38,12 @@ interface ToolbarProps {
   onSaveAs: () => void;
   onExportMesh: () => void;
   onLoad: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onImportMesh: () => void;
+  onRearrangeNets: () => void;
   loadInputRef?: React.RefObject<HTMLInputElement | null>;
 
-  activeTool: 'select' | 'link' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
-  onSelectTool: (tool: 'select' | 'link' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket') => void;
+  activeTool: ToolName;
+  onSelectTool: (tool: ToolName) => void;
   magnetMode: MagnetMode;
   onSelectMagnetMode: (mode: MagnetMode) => void;
   onEscapeAction: () => void;
@@ -193,6 +196,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onSaveAs,
   onExportMesh,
   onLoad,
+  onImportMesh,
+  onRearrangeNets,
   loadInputRef,
   activeTool,
   onSelectTool,
@@ -218,6 +223,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const [showCatalanMenu, setShowCatalanMenu] = useState(false);
   const [showMagnetMenu, setShowMagnetMenu] = useState(false);
   const [showSaveMenu, setShowSaveMenu] = useState(false);
+  const [showOpenMenu, setShowOpenMenu] = useState(false);
   const [ngonValue, setNgonValue] = useState('7');
   const [builderKind, setBuilderKind] = useState<'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'pentagon' | null>(null);
   const [builderTop, setBuilderTop] = useState(0);
@@ -248,6 +254,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     setShowCatalanMenu(false);
     setShowMagnetMenu(false);
     setShowSaveMenu(false);
+    setShowOpenMenu(false);
     setBuilderKind(null);
     setShowSettings(false);
   };
@@ -316,8 +323,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const withFixedShortcut = (title: string, label?: string) =>
     label ? `${title} (${label})` : title;
 
-  const handleToolButtonClick = (tool: 'select' | 'link' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket') => {
-    if (activeTool === tool) {
+  const handleToolButtonClick = (tool: ToolName) => {
+    if (activeTool === tool || (tool === 'link' && activeTool === 'linkNets')) {
       closeMenus();
       onEscapeAction();
       return;
@@ -362,7 +369,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <div className="mb-1.5 w-8 border-b border-gray-300" />
 
         <ToolButton title={withShortcut('Lasso Select', 'lassoTool')} active={activeTool === 'lasso'} onClick={() => handleToolButtonClick('lasso')} icon={<Lasso size={20} />} />
-        <ToolButton title={withShortcut('Link/Glue Nets (Select 2 edges)', 'linkTool')} active={activeTool === 'link'} onClick={() => handleToolButtonClick('link')} icon={<Link size={20} />} />
+        <ToolButton title={`${withShortcut('Link/Glue Nets (Select 2 edges)', 'linkTool')}, separate in 2D (${shortcutTitles.linkNetsTool})`} active={activeTool === 'link' || activeTool === 'linkNets'} onClick={() => handleToolButtonClick('link')} icon={<Link size={20} />} />
         <ToolButton title={withShortcut('Rotate Tool (Select face)', 'rotateTool')} active={activeTool === 'rotate'} onClick={() => handleToolButtonClick('rotate')} icon={<RotateCw size={20} />} />
         <ToolButton title={withShortcut('Reflect Selection', 'reflectTool')} active={activeTool === 'flip'} onClick={() => handleToolButtonClick('flip')} icon={<FlipHorizontal size={20} />} />
         <div className="relative">
@@ -391,7 +398,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showMagnetMenu && (
-            <div className={`menu-panel thin-scrollbar absolute left-full top-0 z-50 ml-2 w-52 overflow-y-auto rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`top-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Magnet Modes</div>
               <div className="space-y-1">
                 {magnetModeOptions.map(option => (
@@ -411,7 +418,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
+            </MenuPanel>
           )}
         </div>
         <ToolButton title={withShortcut('Color Bucket', 'bucketTool')} active={activeTool === 'bucket'} onClick={() => handleToolButtonClick('bucket')} icon={<PaintBucket size={18} />} />
@@ -440,7 +447,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
 
           {showNgonInput && (
-            <div className={`menu-panel thin-scrollbar absolute left-full top-0 z-50 ml-2 w-48 origin-top-left animate-in rounded-lg border p-3 shadow-xl fade-in zoom-in-95 duration-100 ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`top-0 w-48 rounded-lg border p-3 shadow-xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-bold text-gray-700">Sides (3-50)</span>
                 <button onClick={() => setShowNgonInput(false)} className="text-gray-400 hover:text-gray-600">
@@ -466,7 +473,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   OK
                 </button>
               </div>
-            </div>
+            </MenuPanel>
           )}
         </div>
 
@@ -555,7 +562,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         {showCatalanMenu && (
-          <div className={`menu-panel thin-scrollbar absolute bottom-3 left-full z-50 ml-2 max-h-[calc(100%-1.5rem)] w-64 overflow-y-auto rounded-xl border p-3 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+          <MenuPanel className={`bottom-3 w-64 rounded-xl border p-3 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
             <div className="mb-2 flex items-center justify-between">
               <div>
                 <div className="text-sm font-semibold text-gray-800">Catalan Faces</div>
@@ -584,7 +591,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 );
               })}
             </div>
-          </div>
+          </MenuPanel>
         )}
 
         <label className="group relative my-0.5 flex h-9 w-9 shrink-0 cursor-pointer select-none items-center justify-center rounded border border-gray-200 bg-white p-1.5 text-gray-600 shadow transition-colors hover:bg-gray-50" aria-label="Import Custom Shape (CSV/TXT)">
@@ -625,7 +632,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showSaveMenu && (
-            <div className={`menu-panel thin-scrollbar absolute bottom-0 left-full z-50 ml-2 w-52 overflow-y-auto rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Save Options</div>
               <div className="space-y-1">
                 <button
@@ -662,14 +669,71 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   <span className="text-[11px] text-gray-500">{shortcutTitles.exportMesh}</span>
                 </button>
               </div>
-            </div>
+            </MenuPanel>
           )}
         </div>
-        <label className="group relative mb-2 cursor-pointer rounded p-2 text-gray-600 hover:bg-gray-200" aria-label={withShortcut('Open', 'open')}>
-          <Upload size={20} />
-          <input ref={loadInputRef} type="file" className="hidden" accept=".json" onChange={onLoad} />
-          <TooltipBubble text={withShortcut('Open', 'open')} />
-        </label>
+        <div className="relative mb-2">
+          <label className="group relative block cursor-pointer rounded p-2 text-gray-600 hover:bg-gray-200" aria-label={withShortcut('Open', 'open')}>
+            <Upload size={20} />
+            <input ref={loadInputRef} type="file" className="hidden" accept=".json" onChange={onLoad} />
+            <TooltipBubble text={withShortcut('Open', 'open')} />
+          </label>
+          <button
+            type="button"
+            onClick={event => {
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.blur();
+              const shouldOpen = !showOpenMenu;
+              closeMenus();
+              setShowOpenMenu(shouldOpen);
+            }}
+            className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
+            aria-label="Open Import Menu"
+          >
+            <ChevronDown size={9} />
+          </button>
+          {showOpenMenu && (
+            <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Open Options</div>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadInputRef?.current?.click();
+                    closeMenus();
+                  }}
+                  className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  <span>Open</span>
+                  <span className="text-[11px] text-gray-500">{shortcutTitles.open}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onImportMesh();
+                    closeMenus();
+                  }}
+                  className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  <span>Import Mesh</span>
+                  <span className="text-[11px] text-gray-500">{shortcutTitles.importMesh}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRearrangeNets();
+                    closeMenus();
+                  }}
+                  className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  <span>Rearrange Nets</span>
+                  <span className="text-[11px] text-gray-500">{shortcutTitles.rearrangeNets}</span>
+                </button>
+              </div>
+            </MenuPanel>
+          )}
+        </div>
 
         <button
           onClick={event => {

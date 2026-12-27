@@ -8,7 +8,10 @@ import {
   createTrapezoidFaceDefinition,
   createTriangleFaceDefinition
 } from '../utils/math';
+import { TriangleGiven, TriangleKey, TriangleValues, isTriangleLength, solveTriangle } from '../utils/triangle';
 import { CalculatorPopup } from './CalculatorPopup';
+import { evaluateExpression } from './MathInput';
+import { MenuPanel } from './MenuPanel';
 
 type BuilderKind = 'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'pentagon';
 
@@ -22,33 +25,33 @@ interface ShapeBuilderPopupProps {
 
 type FieldMap = Record<string, string>;
 
-const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number; fields: Array<{ key: string; label: string; suffix: string; placeholder: string }> }>> = {
+const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number; fields: Array<{ key: string; label: string; suffix: string }> }>> = {
   triangle: [
     {
       title: 'Sides',
       columns: 3,
       fields: [
-        { key: 'a', label: 'Side a', suffix: '', placeholder: '1' },
-        { key: 'b', label: 'Side b', suffix: '', placeholder: '1' },
-        { key: 'c', label: 'Side c', suffix: '', placeholder: '1' }
+        { key: 'a', label: 'Side a', suffix: '' },
+        { key: 'b', label: 'Side b', suffix: '' },
+        { key: 'c', label: 'Side c', suffix: '' }
       ]
     },
     {
       title: 'Angles',
       columns: 3,
       fields: [
-        { key: 'A', label: 'Angle A', suffix: 'deg', placeholder: '60' },
-        { key: 'B', label: 'Angle B', suffix: 'deg', placeholder: '60' },
-        { key: 'C', label: 'Angle C', suffix: 'deg', placeholder: '60' }
+        { key: 'A', label: 'Angle A', suffix: 'deg' },
+        { key: 'B', label: 'Angle B', suffix: 'deg' },
+        { key: 'C', label: 'Angle C', suffix: 'deg' }
       ]
     },
     {
       title: 'Heights',
       columns: 3,
       fields: [
-        { key: 'ha', label: 'Height ha', suffix: '', placeholder: 'optional' },
-        { key: 'hb', label: 'Height hb', suffix: '', placeholder: 'optional' },
-        { key: 'hc', label: 'Height hc', suffix: '', placeholder: 'optional' }
+        { key: 'ha', label: 'Height ha', suffix: '' },
+        { key: 'hb', label: 'Height hb', suffix: '' },
+        { key: 'hc', label: 'Height hc', suffix: '' }
       ]
     }
   ],
@@ -56,9 +59,9 @@ const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number
     {
       title: 'Deltoid',
       fields: [
-        { key: 'sideA', label: 'Top side pair', suffix: '', placeholder: '1' },
-        { key: 'sideB', label: 'Bottom side pair', suffix: '', placeholder: '0.7' },
-        { key: 'angle', label: 'Top angle', suffix: 'deg', placeholder: '72' }
+        { key: 'sideA', label: 'Top side pair', suffix: '' },
+        { key: 'sideB', label: 'Bottom side pair', suffix: '' },
+        { key: 'angle', label: 'Top angle', suffix: 'deg' }
       ]
     }
   ],
@@ -66,10 +69,10 @@ const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number
     {
       title: 'Trapezoid',
       fields: [
-        { key: 'topWidth', label: 'Top width', suffix: '', placeholder: '0.8' },
-        { key: 'bottomWidth', label: 'Bottom width', suffix: '', placeholder: '1.2' },
-        { key: 'height', label: 'Height', suffix: '', placeholder: '0.8' },
-        { key: 'offset', label: 'Top offset', suffix: '', placeholder: '0.2' }
+        { key: 'topWidth', label: 'Top width', suffix: '' },
+        { key: 'bottomWidth', label: 'Bottom width', suffix: '' },
+        { key: 'height', label: 'Height', suffix: '' },
+        { key: 'offset', label: 'Top offset', suffix: '' }
       ]
     }
   ],
@@ -77,9 +80,9 @@ const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number
     {
       title: 'Parallelogram',
       fields: [
-        { key: 'baseWidth', label: 'Base width', suffix: '', placeholder: '1' },
-        { key: 'sideLength', label: 'Side length', suffix: '', placeholder: '0.8' },
-        { key: 'angle', label: 'Left bottom angle', suffix: 'deg', placeholder: '65' }
+        { key: 'baseWidth', label: 'Base width', suffix: '' },
+        { key: 'sideLength', label: 'Side length', suffix: '' },
+        { key: 'angle', label: 'Left bottom angle', suffix: 'deg' }
       ]
     }
   ],
@@ -87,17 +90,17 @@ const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number
     {
       title: 'Symmetry',
       fields: [
-        { key: 'baseWidth', label: 'Base width', suffix: '', placeholder: '1.2' },
-        { key: 'shoulderWidth', label: 'Shoulder width', suffix: '', placeholder: '0.8' },
-        { key: 'wallHeight', label: 'Wall height', suffix: '', placeholder: '0.5' },
-        { key: 'roofHeight', label: 'Roof height', suffix: '', placeholder: '0.6' }
+        { key: 'baseWidth', label: 'Base width', suffix: '' },
+        { key: 'shoulderWidth', label: 'Shoulder width', suffix: '' },
+        { key: 'wallHeight', label: 'Wall height', suffix: '' },
+        { key: 'roofHeight', label: 'Roof height', suffix: '' }
       ]
     }
   ]
 };
 
 const initialValues: Record<BuilderKind, FieldMap> = {
-  triangle: { a: '', b: '', c: '', A: '', B: '', C: '', ha: '', hb: '', hc: '' },
+  triangle: { a: '1', b: '1', c: '1', A: '', B: '', C: '', ha: '', hb: '', hc: '' },
   kite: { sideA: '1', sideB: '0.7', angle: '72' },
   trapezoid: { topWidth: '0.8', bottomWidth: '1.2', height: '0.8', offset: '0.2' },
   parallelogram: { baseWidth: '1', sideLength: '0.8', angle: '65' },
@@ -112,81 +115,37 @@ const titles: Record<BuilderKind, string> = {
   pentagon: 'Symmetric Pentagon'
 };
 
+// Accepts both 1.5 and 1,5.
 function parseValue(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
+  return evaluateExpression(value.replace(/^(\s*-?\d*),(\d+\s*)$/, '$1.$2'));
 }
 
-function solveTriangle(fields: FieldMap): { a: number; b: number; c: number } | null {
-  const a = parseValue(fields.a);
-  const b = parseValue(fields.b);
-  const c = parseValue(fields.c);
-  const A = parseValue(fields.A);
-  const B = parseValue(fields.B);
-  const C = parseValue(fields.C);
+// Says what is wrong with the entered values, or null when they define a proper polygon.
+function findProblem(kind: Exclude<BuilderKind, 'triangle'>, fields: FieldMap): string | null {
+  const allFields = fieldSections[kind].flatMap(section => section.fields);
+  const missing = allFields.find(field => parseValue(fields[field.key]) === null);
+  if (missing) return `${missing.label} needs a number.`;
+  const notPositive = allFields.find(field => field.key !== 'offset' && parseValue(fields[field.key])! <= 0);
+  if (notPositive) return `${notPositive.label} must be greater than 0.`;
 
-  if (a && b && c) {
-    return { a, b, c };
+  const value = (key: string) => parseValue(fields[key])!;
+  if (kind === 'parallelogram' && value('angle') >= 180) return 'The angle must be smaller than 180°.';
+  if (kind === 'kite') {
+    if (value('angle') >= 360) return 'The top angle must be smaller than 360°.';
+    const shortest = value('angle') > 180 ? value('sideA') : value('sideA') * Math.sin(value('angle') * Math.PI / 360);
+    if (value('sideB') <= shortest) return `The bottom sides are too short to meet. They must be longer than ${Number(shortest.toPrecision(4))}.`;
   }
-
-  if (a && b && C) {
-    const cSolved = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(C * Math.PI / 180));
-    return cSolved > 0 ? { a, b, c: cSolved } : null;
-  }
-  if (b && c && A) {
-    const aSolved = Math.sqrt(b * b + c * c - 2 * b * c * Math.cos(A * Math.PI / 180));
-    return aSolved > 0 ? { a: aSolved, b, c } : null;
-  }
-  if (c && a && B) {
-    const bSolved = Math.sqrt(c * c + a * a - 2 * c * a * Math.cos(B * Math.PI / 180));
-    return bSolved > 0 ? { a, b: bSolved, c } : null;
-  }
-
-  const solveFromSideAndAngles = (knownSide: number | null, knownAngleKey: 'a' | 'b' | 'c') => {
-    if (!knownSide) return null;
-    const angleA = A ?? (B && C ? 180 - B - C : null);
-    const angleB = B ?? (A && C ? 180 - A - C : null);
-    const angleC = C ?? (A && B ? 180 - A - B : null);
-    if (!angleA || !angleB || !angleC) return null;
-    if (angleA <= 0 || angleB <= 0 || angleC <= 0) return null;
-
-    const sinA = Math.sin(angleA * Math.PI / 180);
-    const sinB = Math.sin(angleB * Math.PI / 180);
-    const sinC = Math.sin(angleC * Math.PI / 180);
-
-    if (knownAngleKey === 'a' && sinA > 0) {
-      return { a: knownSide, b: knownSide * sinB / sinA, c: knownSide * sinC / sinA };
-    }
-    if (knownAngleKey === 'b' && sinB > 0) {
-      return { a: knownSide * sinA / sinB, b: knownSide, c: knownSide * sinC / sinB };
-    }
-    if (knownAngleKey === 'c' && sinC > 0) {
-      return { a: knownSide * sinA / sinC, b: knownSide * sinB / sinC, c: knownSide };
-    }
-    return null;
-  };
-
-  return solveFromSideAndAngles(a, 'a') || solveFromSideAndAngles(b, 'b') || solveFromSideAndAngles(c, 'c');
+  return null;
 }
 
-function describeTriangle(fields: FieldMap) {
-  const solved = solveTriangle(fields);
-  if (!solved) {
-    return 'Supported triangle inputs: SSS, SAS, or one side plus two angles.';
-  }
+const formatComputed = (value: number) => String(Number(value.toPrecision(7)));
 
-  const { a, b, c } = solved;
-  const angleA = Math.acos((b * b + c * c - a * a) / (2 * b * c)) * 180 / Math.PI;
-  const angleB = Math.acos((a * a + c * c - b * b) / (2 * a * c)) * 180 / Math.PI;
-  const angleC = 180 - angleA - angleB;
-  const area = Math.max(0, Math.sqrt(Math.max(0, (a + b + c) * (-a + b + c) * (a - b + c) * (a + b - c))) / 4);
-  const ha = area > 0 ? (2 * area) / a : 0;
-  const hb = area > 0 ? (2 * area) / b : 0;
-  const hc = area > 0 ? (2 * area) / c : 0;
-
-  return `Solved triangle: angles ${angleA.toFixed(2)}°, ${angleB.toFixed(2)}°, ${angleC.toFixed(2)}°; heights ${ha.toFixed(3)}, ${hb.toFixed(3)}, ${hc.toFixed(3)}.`;
+function describeTriangle(given: TriangleKey[], solved: TriangleValues | null) {
+  if (solved) return 'Enter any three values. The gray ones are calculated from them.';
+  if (given.length < 3) return `Enter ${3 - given.length} more value${given.length === 2 ? '' : 's'}.`;
+  return given.some(isTriangleLength)
+    ? 'These three values do not form a triangle.'
+    : 'Enter at least one side or height, the angles alone do not set the size.';
 }
 
 export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top, uiTheme, onClose, onCreate }) => {
@@ -194,19 +153,45 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
   const [error, setError] = useState<string | null>(null);
   const [activeCalcField, setActiveCalcField] = useState<string | null>(null);
 
-  const helperText = useMemo(() => {
+  // The three triangle values the user set last, oldest first. All the others are calculated.
+  const [given, setGiven] = useState<TriangleKey[]>(['a', 'b', 'c']);
+  const solvedTriangle = useMemo(() => {
     if (kind !== 'triangle') return null;
-    return describeTriangle(values);
-  }, [kind, values]);
+    const known: TriangleGiven = {};
+    given.forEach(key => { known[key] = parseValue(values[key]) ?? NaN; });
+    return solveTriangle(known);
+  }, [given, kind, values]);
+
+  const isComputed = (key: string) => kind === 'triangle' && !given.includes(key as TriangleKey);
+  const getFieldText = (key: string) =>
+    !isComputed(key) ? values[key] : solvedTriangle ? formatComputed(solvedTriangle[key as TriangleKey]) : '';
+
+  const setField = (key: string, text: string) => {
+    setValues(prev => ({ ...prev, [key]: text }));
+    setError(null);
+    if (kind !== 'triangle') return;
+    setGiven(prev => {
+      const next = prev.filter(item => item !== key);
+      if (!text.trim()) return next;
+      next.push(key as TriangleKey);
+      if (next.length <= 3) return next;
+      const oldest = next.findIndex((_, index) => next.some((item, other) => other !== index && isTriangleLength(item)));
+      return next.filter((_, index) => index !== oldest);
+    });
+  };
 
   const handleApply = () => {
     let definition: FaceDefinition | null = null;
 
     if (kind === 'triangle') {
-      const solved = solveTriangle(values);
-      if (solved) {
-        definition = createTriangleFaceDefinition(solved.a, solved.b, solved.c);
+      if (!solvedTriangle) {
+        setError(describeTriangle(given, null));
+        return;
       }
+      definition = createTriangleFaceDefinition(solvedTriangle.a, solvedTriangle.b, solvedTriangle.c);
+    } else if (findProblem(kind, values)) {
+      setError(findProblem(kind, values));
+      return;
     } else if (kind === 'kite') {
       const sideA = parseValue(values.sideA);
       const sideB = parseValue(values.sideB);
@@ -248,14 +233,13 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
     onClose();
   };
 
-  const calcInitialValue = activeCalcField ? parseValue(values[activeCalcField]) ?? 0 : 0;
-  const maxTop = typeof window === 'undefined' ? top : window.innerHeight - 32;
+  const calcInitialValue = activeCalcField ? parseValue(getFieldText(activeCalcField)) ?? 0 : 0;
 
   return (
     <>
-      <div
-        className={`menu-panel absolute left-full z-50 ml-2 max-h-[calc(100vh-1rem)] w-[460px] max-w-[calc(100vw-6rem)] overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}
-        style={{ top: Math.max(0, Math.min(top, maxTop)) }}
+      <MenuPanel
+        className={`w-[460px] max-w-[calc(100vw-6rem)] rounded-2xl border border-gray-200 bg-white shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}
+        style={{ top }}
         onKeyDown={event => {
           if (event.target instanceof HTMLButtonElement) return;
           if (event.key !== 'Enter' || activeCalcField) return;
@@ -287,13 +271,10 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
                       <div className="menu-surface flex items-center rounded-lg border border-gray-300 bg-white focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                         <input
                           type="text"
-                          value={values[field.key]}
-                          placeholder={field.placeholder}
-                          onChange={event => {
-                            setValues(prev => ({ ...prev, [field.key]: event.target.value }));
-                            setError(null);
-                          }}
-                          className="min-w-0 flex-1 rounded-l-lg px-3 py-2 text-sm text-gray-800 outline-none"
+                          value={getFieldText(field.key)}
+                          onFocus={event => event.target.select()}
+                          onChange={event => setField(field.key, event.target.value)}
+                          className={`min-w-0 flex-1 rounded-l-lg px-3 py-2 text-sm outline-none ${isComputed(field.key) ? 'text-gray-400' : 'text-gray-800'}`}
                         />
                         {field.suffix && <span className="px-2 text-xs text-gray-400">{field.suffix}</span>}
                         <button
@@ -312,9 +293,9 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
             ))}
           </div>
 
-          {helperText && (
+          {kind === 'triangle' && !error && (
             <div className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
-              {helperText}
+              {describeTriangle(given, solvedTriangle)}
             </div>
           )}
 
@@ -334,7 +315,7 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
             Use Shape
           </button>
         </div>
-      </div>
+      </MenuPanel>
 
       {activeCalcField && (
         <CalculatorPopup
@@ -342,9 +323,8 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
           uiTheme={uiTheme}
           onClose={() => setActiveCalcField(null)}
           onApply={value => {
-            setValues(prev => ({ ...prev, [activeCalcField]: Number.isFinite(value) ? value.toString() : prev[activeCalcField] }));
+            if (Number.isFinite(value)) setField(activeCalcField, value.toString());
             setActiveCalcField(null);
-            setError(null);
           }}
         />
       )}

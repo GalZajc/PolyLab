@@ -197,3 +197,13 @@ input[type="number"] {
 .ui-theme-dark .thin-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #737373;
 }
+
+.progress-running > div {
+  animation: progress-running 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes progress-running {
+  to {
+    transform: translateX(200%);
+  }
+}

@@ -41,6 +41,7 @@ export interface Connection {
   faceBId: string;
   edgeBIndex: number;
   foldAngle: number; // degrees
+  separate?: boolean; // Joins two nets only in 3D; in 2D and in print they stay apart
 }
 
 export interface PolyNet {
@@ -71,5 +72,7 @@ export interface MagnetVertex {
   faceId: string;
   vertexIndex: number;
 }
+
+export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
 
 export type MagnetMode = 'regular' | 'vertex' | 'edge';

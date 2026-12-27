@@ -5,6 +5,8 @@ export type ShortcutAction =
   | 'copy'
   | 'cut'
   | 'open'
+  | 'importMesh'
+  | 'rearrangeNets'
   | 'save'
   | 'saveAs'
   | 'exportMesh'
@@ -12,6 +14,7 @@ export type ShortcutAction =
   | 'print'
   | 'rotateTool'
   | 'linkTool'
+  | 'linkNetsTool'
   | 'magnetTool'
   | 'magnetVertexTool'
   | 'magnetEdgeTool'
@@ -19,6 +22,7 @@ export type ShortcutAction =
   | 'bucketTool'
   | 'lassoTool'
   | 'reflectTool'
+  | 'netGroupsView'
   | 'toggle3D';
 
 export interface ShortcutDefinition {
@@ -38,6 +42,8 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   copy: { key: 'c', ctrlOrMeta: true },
   cut: { key: 'x', ctrlOrMeta: true },
   open: { key: 'o', ctrlOrMeta: true },
+  importMesh: { key: 'i', ctrlOrMeta: true },
+  rearrangeNets: { key: 'u', ctrlOrMeta: true },
   save: { key: 's', ctrlOrMeta: true },
   saveAs: { key: 's', ctrlOrMeta: true, shift: true },
   exportMesh: { key: 'e', ctrlOrMeta: true },
@@ -45,6 +51,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   print: { key: 'p', ctrlOrMeta: true },
   rotateTool: { key: 'r' },
   linkTool: { key: 'l' },
+  linkNetsTool: { key: 'l', ctrlOrMeta: true, shift: true },
   magnetTool: { key: 'm' },
   magnetVertexTool: { key: 'm', shift: true },
   magnetEdgeTool: { key: 'm', ctrlOrMeta: true },
@@ -52,6 +59,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   bucketTool: { key: 'b' },
   lassoTool: { key: 'l', ctrlOrMeta: true },
   reflectTool: { key: 'r', ctrlOrMeta: true },
+  netGroupsView: { key: 'l', alt: true },
   toggle3D: { key: 'Enter', shift: true }
 };
 
@@ -62,6 +70,8 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   copy: 'Copy Selection',
   cut: 'Cut Selection',
   open: 'Open JSON',
+  importMesh: 'Import Mesh',
+  rearrangeNets: 'Rearrange Nets',
   save: 'Save',
   saveAs: 'Save As',
   exportMesh: 'Export Mesh',
@@ -69,6 +79,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   print: 'Print / Export',
   rotateTool: 'Rotate Tool',
   linkTool: 'Link Tool',
+  linkNetsTool: 'Link Tool: Nets Stay Separate in 2D',
   magnetTool: 'Magnet Tool',
   magnetVertexTool: 'Magnet Tool: Hinges + Vertices',
   magnetEdgeTool: 'Magnet Tool: Hinges + Edges',
@@ -76,6 +87,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   bucketTool: 'Bucket Tool',
   lassoTool: 'Lasso Tool',
   reflectTool: 'Reflect Tool',
+  netGroupsView: 'Color Linked Nets',
   toggle3D: 'Toggle 3D View'
 };
 

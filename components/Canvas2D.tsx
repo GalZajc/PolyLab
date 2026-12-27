@@ -1,10 +1,10 @@
 
-import React, { useRef, useState, useEffect } from 'react';
-import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetMode, MagnetVertex } from '../types';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
+import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from '../types';
 import { 
   getShapeDefinition, createTransform2D, applyTransform2D, 
   getEdgeWorldPoints, calculateSnap, vecLen, vecSub, getFaceCentroid, isPointInRect, isPointInPolygon,
-  vecAdd, distPointToSegment, matMul3, invert3, edgesHaveMatchingLength, applyFaceColorOverride
+  vecAdd, distPointToSegment, matMul3, invert3, edgesHaveMatchingLength, applyFaceColorOverride, getConnectionForFaceEdge
 } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 
@@ -21,7 +21,7 @@ interface Canvas2DProps {
   onMoveFaces: (ids: string[], delta: Point2D) => void;
   onRotateFaces: (ids: string[], angle: number, commit?: boolean) => void;
   
-  activeTool: 'select' | 'link' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
+  activeTool: ToolName;
   onLinkEdges: (faceA: string, edgeA: number, faceB: string, edgeB: number) => void;
   onFlipSelection: (ids: Set<string>) => void;
   onBucketPickFace?: (faceId: string) => void;
@@ -43,9 +43,16 @@ interface Canvas2DProps {
   setHoveredEdge?: (edge: { faceId: string, edgeIndex: number } | null) => void;
   theme?: 'light' | 'dark' | 'custom';
   customBackgroundColor?: string;
+  /** Replaces the real face colors while the groups of linked nets are shown. */
+  groupColors?: Map<string, string> | null;
+  /** Pans and zooms to these faces once per nonce. */
+  fitRequest?: { faceIds: string[]; nonce: number } | null;
 }
 
 const SNAP_THRESHOLD = 20;
+const MIN_ZOOM = 0.02;
+const MAX_ZOOM = 5;
+const FIT_MARGIN = 40; // px
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
 const playPlaceSound = () => {
@@ -73,13 +80,41 @@ const playPlaceSound = () => {
   }
 };
 
+interface EdgeMark {
+  edgeIndex: number;
+  color: string;
+  width: number;
+}
+
+// Memoized, so that hovering or selecting redraws only the faces it changes. Imported nets can have thousands.
+const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: number; isSelected: boolean; marks?: EdgeMark[] }>(
+  ({ face, fill, overlayOpacity, isSelected, marks }) => {
+    const { vertices } = face.def;
+    const pts = vertices.map(v => `${v.x},${v.y}`).join(' ');
+    return (
+      <g
+        transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}
+        className="transition-transform duration-75"
+      >
+        <polygon points={pts} fill={fill} stroke="#334155" strokeWidth={isSelected ? 1.5 : 1} />
+        {overlayOpacity > 0 && <polygon points={pts} fill="white" fillOpacity={overlayOpacity} pointerEvents="none" />}
+        {marks?.map(({ edgeIndex, color, width }) => {
+          const v = vertices[edgeIndex];
+          const nextV = vertices[(edgeIndex + 1) % vertices.length];
+          return <line key={edgeIndex} x1={v.x} y1={v.y} x2={nextV.x} y2={nextV.y} stroke={color} strokeWidth={width} strokeLinecap="round" />;
+        })}
+      </g>
+    );
+  }
+);
+
 export const Canvas2D: React.FC<Canvas2DProps> = ({ 
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
   activeTool, onLinkEdges, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, selectedMagnetEdges, selectedMagnetVertices,
   magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
-  theme = 'light', customBackgroundColor
+  theme = 'light', customBackgroundColor, groupColors, fitRequest
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const [pan, setPan] = useState({ x: 400, y: 300 });
@@ -105,10 +140,31 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   const [linkSource, setLinkSource] = useState<{ faceId: string, edgeIndex: number } | null>(null);
 
   useEffect(() => {
-    if (activeTool !== 'link') {
+    if (activeTool !== 'link' && activeTool !== 'linkNets') {
       setLinkSource(null);
     }
   }, [activeTool]);
+
+  useEffect(() => {
+    if (!fitRequest || !svgRef.current) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    fitRequest.faceIds.forEach(id => {
+      const face = net.faces[id];
+      if (!face) return;
+      const tx = createTransform2D(face.transform.x, face.transform.y, face.transform.rotation);
+      face.def.vertices.forEach(vertex => {
+        const { x, y } = applyTransform2D(tx, vertex);
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      });
+    });
+    if (minX === Infinity) return;
+    const { width, height } = svgRef.current.getBoundingClientRect();
+    const fit = Math.min((width - 2 * FIT_MARGIN) / (maxX - minX), (height - 2 * FIT_MARGIN) / (maxY - minY));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(1, fit));
+    setZoom(nextZoom);
+    setPan({ x: width / 2 - nextZoom * (minX + maxX) / 2, y: height / 2 - nextZoom * (minY + maxY) / 2 });
+  }, [fitRequest?.nonce]);
 
   useEffect(() => {
     if (activeTool !== 'magnet' || magnetMode !== 'vertex' || !selectedMagnetEdges || selectedMagnetEdges.length !== 2) {
@@ -157,15 +213,20 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   const getClickedConnectionId = (worldPos: Point2D) => {
     const clickTolerance = 5 / zoom;
     for (const conn of net.connections) {
-      const face = net.faces[conn.faceAId];
-      if (!face) continue;
-      const [p1, p2] = getEdgeWorldPoints(
-        face.def.vertices,
-        createTransform2D(face.transform.x, face.transform.y, face.transform.rotation),
-        conn.edgeAIndex
-      );
-      if (distPointToSegment(worldPos, p1, p2) < clickTolerance) {
-        return conn.id;
+      // A link between separate nets lies at two places on the canvas.
+      const sides: [string, number][] = [[conn.faceAId, conn.edgeAIndex]];
+      if (conn.separate) sides.push([conn.faceBId, conn.edgeBIndex]);
+      for (const [faceId, edgeIndex] of sides) {
+        const face = net.faces[faceId];
+        if (!face) continue;
+        const [p1, p2] = getEdgeWorldPoints(
+          face.def.vertices,
+          createTransform2D(face.transform.x, face.transform.y, face.transform.rotation),
+          edgeIndex
+        );
+        if (distPointToSegment(worldPos, p1, p2) < clickTolerance) {
+          return conn.id;
+        }
       }
     }
     return null;
@@ -313,7 +374,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                     edgeAIndex: c.edgeAIndex,
                     faceBId: idMap.get(c.faceBId)!,
                     edgeBIndex: c.edgeBIndex,
-                    foldAngle: c.foldAngle
+                    foldAngle: c.foldAngle,
+                    ...(c.separate ? { separate: true } : {})
                  });
              }
          });
@@ -341,7 +403,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     }
 
     // --- Link Tool ---
-    if (activeTool === 'link') {
+    if (activeTool === 'link' || activeTool === 'linkNets') {
        if (e.button === 0 && hoveredEdge) {
           if (!linkSource) {
              setLinkSource(hoveredEdge);
@@ -460,7 +522,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
 
         // Edge Detection
         const HOVER_DIST = 10 / zoom;
-        let closestEdge = null;
+        let closestEdge: { faceId: string; edgeIndex: number } | null = null;
         let minD = HOVER_DIST;
 
         if (!hoveredVertex) {
@@ -477,7 +539,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
               });
           });
         }
-        setHoveredEdge(closestEdge);
+        if (closestEdge?.faceId !== hoveredEdge?.faceId || closestEdge?.edgeIndex !== hoveredEdge?.edgeIndex) setHoveredEdge(closestEdge);
 
         // Face Detection
         let foundFaceId: string | null = null;
@@ -608,7 +670,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     const scaleFactor = e.deltaY > 0 ? 0.9 : 1.1;
 
     setZoom(prevZoom => {
-      const nextZoom = Math.max(0.1, Math.min(5, prevZoom * scaleFactor));
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prevZoom * scaleFactor));
       setPan({
         x: e.clientX - rect.left - worldBefore.x * nextZoom,
         y: e.clientY - rect.top - worldBefore.y * nextZoom
@@ -639,6 +701,47 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
          return `translate(${face.transform.x + dx}, ${face.transform.y + dy}) rotate(${face.transform.rotation * 180 / Math.PI})`;
       }
   };
+
+  // Highlighted edges by face. Where several apply, the first one wins.
+  const marksByFace = useMemo(() => {
+    const marks = new Map<string, EdgeMark[]>();
+    const add = (faceId: string, edgeIndex: number, color: string, width: number) => {
+      const list = marks.get(faceId) || [];
+      if (list.some(mark => mark.edgeIndex === edgeIndex)) return;
+      marks.set(faceId, [...list, { edgeIndex, color, width }]);
+    };
+    // Both sides of a link between separate nets light up together.
+    const addWithLinked = (edge: { faceId: string; edgeIndex: number }, color: string, width: number) => {
+      add(edge.faceId, edge.edgeIndex, color, width);
+      const link = getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex);
+      if (!link?.separate) return;
+      add(link.faceAId, link.edgeAIndex, color, width);
+      add(link.faceBId, link.edgeBIndex, color, width);
+    };
+    net.connections.forEach(conn => {
+      if (!selectedConnectionIds.has(conn.id)) return;
+      add(conn.faceAId, conn.edgeAIndex, '#dc2626', 4); // Red
+      add(conn.faceBId, conn.edgeBIndex, '#dc2626', 4);
+    });
+    selectedMagnetEdges?.forEach(edge => addWithLinked(edge, '#0ea5e9', 4)); // Cyan
+    if (hoveredEdge) addWithLinked(hoveredEdge, '#f59e0b', 3); // Orange
+    if (linkSource) add(linkSource.faceId, linkSource.edgeIndex, '#9333ea', 4); // Purple
+    return marks;
+  }, [net, selectedConnectionIds, selectedMagnetEdges, hoveredEdge, linkSource]);
+
+  const faceLayer = useMemo(() => (Object.values(net.faces) as PlacedFace[]).filter(Boolean).map(face => {
+    const isSelected = selectedFaceIds.has(face.id);
+    return (
+      <CanvasFace
+        key={face.id}
+        face={face}
+        fill={groupColors?.get(face.id) ?? face.def.color}
+        overlayOpacity={isSelected ? 0.28 : hoveredFaceId === face.id ? 0.16 : 0}
+        isSelected={isSelected}
+        marks={marksByFace.get(face.id)}
+      />
+    );
+  }), [net, selectedFaceIds, hoveredFaceId, marksByFace, groupColors]);
 
   return (
     <div
@@ -681,90 +784,27 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
       >
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
           
-          {(Object.values(net.faces) as PlacedFace[]).map(face => {
-            if (!face) return null;
-            const isSelected = selectedFaceIds.has(face.id);
-            const isHovered = hoveredFaceId === face.id;
-            const overlayOpacity = isSelected ? 0.28 : isHovered ? 0.16 : 0;
-            const stroke = '#334155';
-            const strokeWidth = isSelected ? 1.5 : 1;
-            const pts = face.def.vertices.map(v => `${v.x},${v.y}`).join(' ');
-            
-            return (
-              <g 
-                key={face.id} 
-                transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}
-                className="transition-transform duration-75"
-              >
-                <polygon 
-                  points={pts} 
-                  fill={face.def.color} 
-                  stroke={stroke} 
-                  strokeWidth={strokeWidth}
-                />
-                {overlayOpacity > 0 && (
-                    <polygon 
-                        points={pts} 
-                        fill="white" 
-                        fillOpacity={overlayOpacity}
-                        pointerEvents="none"
-                    />
-                )}
-                
-                {face.def.vertices.map((v, idx) => {
-                   const nextV = face.def.vertices[(idx + 1) % face.def.vertices.length];
-                   let edgeColor = null;
-                   let edgeWidth = 2;
-                   
-                   const conn = net.connections.find(c => 
-                     (c.faceAId === face.id && c.edgeAIndex === idx) || 
-                     (c.faceBId === face.id && c.edgeBIndex === idx)
-                   );
-                   
-                   if (conn && selectedConnectionIds.has(conn.id)) {
-                      edgeColor = '#dc2626'; // Red
-                      edgeWidth = 4;
-                   } else if (selectedMagnetEdges?.some(edge => edge.faceId === face.id && edge.edgeIndex === idx)) {
-                      edgeColor = '#0ea5e9'; // Cyan
-                      edgeWidth = 4;
-                   } else if (hoveredEdge && hoveredEdge.faceId === face.id && hoveredEdge.edgeIndex === idx) {
-                      edgeColor = '#f59e0b'; // Orange
-                      edgeWidth = 3;
-                   } else if (linkSource && linkSource.faceId === face.id && linkSource.edgeIndex === idx) {
-                      edgeColor = '#9333ea'; // Purple
-                      edgeWidth = 4;
-                   }
-                   
-                  if (edgeColor) {
-                      return (
-                        <line 
-                           key={idx} 
-                           x1={v.x} y1={v.y} x2={nextV.x} y2={nextV.y} 
-                           stroke={edgeColor} strokeWidth={edgeWidth} strokeLinecap="round"
-                        />
-                      );
-                   }
-                   return null;
-                })}
+          {faceLayer}
 
-                {activeTool === 'magnet' && magnetMode === 'vertex' && selectedMagnetEdges && selectedMagnetEdges.length === 2 && face.def.vertices.map((vertex, idx) => {
-                  const isSelectedVertex = selectedMagnetVertices?.some(selected => selected.faceId === face.id && selected.vertexIndex === idx);
-                  const isHoveredVertex = hoveredMagnetVertex?.faceId === face.id && hoveredMagnetVertex.vertexIndex === idx;
-                  return (
-                    <circle
-                      key={`vertex-${idx}`}
-                      cx={vertex.x}
-                      cy={vertex.y}
-                      r={isSelectedVertex ? 5.6 : isHoveredVertex ? 5 : 3.2}
-                      fill={isSelectedVertex ? '#0ea5e9' : isHoveredVertex ? '#f59e0b' : '#ffffff'}
-                      stroke={isHoveredVertex ? '#7c2d12' : '#0f172a'}
-                      strokeWidth={isHoveredVertex ? 1.1 : 0.8}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })}
+          {activeTool === 'magnet' && magnetMode === 'vertex' && selectedMagnetEdges && selectedMagnetEdges.length === 2 && (Object.values(net.faces) as PlacedFace[]).map(face => (
+            <g key={`vertices-${face.id}`} transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}>
+              {face.def.vertices.map((vertex, idx) => {
+                const isSelectedVertex = selectedMagnetVertices?.some(selected => selected.faceId === face.id && selected.vertexIndex === idx);
+                const isHoveredVertex = hoveredMagnetVertex?.faceId === face.id && hoveredMagnetVertex.vertexIndex === idx;
+                return (
+                  <circle
+                    key={idx}
+                    cx={vertex.x}
+                    cy={vertex.y}
+                    r={isSelectedVertex ? 5.6 : isHoveredVertex ? 5 : 3.2}
+                    fill={isSelectedVertex ? '#0ea5e9' : isHoveredVertex ? '#f59e0b' : '#ffffff'}
+                    stroke={isHoveredVertex ? '#7c2d12' : '#0f172a'}
+                    strokeWidth={isHoveredVertex ? 1.1 : 0.8}
+                  />
+                );
+              })}
+            </g>
+          ))}
           
           {isPlacing && activeFaces.map((face: PlacedFace, idx: number) => {
              const pts = face.def.vertices.map(v => `${v.x},${v.y}`).join(' ');

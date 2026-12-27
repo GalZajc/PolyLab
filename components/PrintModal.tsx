@@ -1,8 +1,10 @@
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { X, Printer, FileDown, Maximize, RotateCw } from 'lucide-react';
+import { X, Printer, FileDown, LayoutGrid, Maximize, RotateCw } from 'lucide-react';
 import { PolyNet, Point2D, PlacedFace } from '../types';
-import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getEdgeWorldPoints, isPointInPolygon } from '../utils/math';
+import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getAllComponents, getConnectionForFaceEdge, getEdgeWorldPoints, getPlanarComponent, isPointInPolygon } from '../utils/math';
+import type { PackPiece, PackResult } from '../utils/packing';
+import { startPacking } from '../utils/unfoldSearch';
 
 declare global {
   interface Window {
@@ -27,6 +29,18 @@ const PAPER_SIZES = {
     'Letter': { width: 215.9, height: 279.4 }
 };
 
+const PIECE_GAP = 1; // mm between arranged nets, measured from their glue tabs
+
+interface TabRef {
+  faceId: string;
+  edgeIndex: number;
+}
+
+interface Arrangement extends PackResult {
+  /** The tabs the arrangement left room for. */
+  tabs: TabRef[];
+}
+
 function segmentsIntersect(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): boolean {
   const cross = (p: Point2D, q: Point2D, r: Point2D) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const onSegment = (p: Point2D, q: Point2D, r: Point2D) =>
@@ -49,6 +63,43 @@ function segmentsIntersect(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): 
   return false;
 }
 
+interface Outline {
+  points: Point2D[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function createOutline(points: Point2D[]): Outline {
+  const outline = { points, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  points.forEach(({ x, y }) => {
+    outline.minX = Math.min(outline.minX, x); outline.maxX = Math.max(outline.maxX, x);
+    outline.minY = Math.min(outline.minY, y); outline.maxY = Math.max(outline.maxY, y);
+  });
+  return outline;
+}
+
+function outlinesIntersect(a: Outline, b: Outline): boolean {
+  return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY && polygonIntersectsPolygon(a.points, b.points);
+}
+
+// How badly a glue tab would lie over the faces and over the tabs that are there already.
+function scoreTab(tab: Outline, faces: Outline[], tabs: Outline[]): number {
+  let score = 0;
+  faces.forEach(face => {
+    if (!outlinesIntersect(tab, face)) return;
+    score += 100;
+    tab.points.slice(1, -1).forEach(point => {
+      if (isPointInPolygon(point, face.points)) score += 10;
+    });
+  });
+  tabs.forEach(existing => {
+    if (outlinesIntersect(tab, existing)) score += 25;
+  });
+  return score;
+}
+
 function polygonIntersectsPolygon(a: Point2D[], b: Point2D[]): boolean {
   for (let i = 0; i < a.length; i++) {
     const a1 = a[i];
@@ -65,6 +116,138 @@ function polygonIntersectsPolygon(a: Point2D[], b: Point2D[]): boolean {
   return isPointInPolygon(a[0], b) || isPointInPolygon(b[0], a);
 }
 
+const getTransform = (face: PlacedFace) => createTransform2D(face.transform.x, face.transform.y, face.transform.rotation);
+
+function getTabPoints(face: PlacedFace, edgeIndex: number, height: number, angle: number): Point2D[] {
+  const [p1, p2] = getEdgeWorldPoints(face.def.vertices, getTransform(face), edgeIndex);
+  return Math.hypot(p1.x - p2.x, p1.y - p2.y) <= 1 ? [] : generateGlueTab(p1, p2, height, angle);
+}
+
+// Which edges of the printed faces get a glue tab
+function chooseTabs(net: PolyNet, facesToPrint: PlacedFace[], strategy: 'all' | 'shared3d', height: number, angle: number): TabRef[] {
+  const printedFaceIds = new Set(facesToPrint.map(face => face.id));
+  const result: TabRef[] = [];
+  const getOutline = (face: PlacedFace) => createOutline(face.def.vertices.map(vertex => applyTransform2D(getTransform(face), vertex)));
+  const createTab = (face: PlacedFace, edgeIndex: number): Outline | null => {
+    const points = getTabPoints(face, edgeIndex, height, angle);
+    return points.length > 0 ? createOutline(points) : null;
+  };
+  const forEachOpenEdge = (faces: PlacedFace[], isPresent: (faceId: string) => boolean, visit: (face: PlacedFace, edgeIndex: number) => void) => {
+    faces.forEach(face => face.def.vertices.forEach((_, edgeIndex) => {
+      const conn = getConnectionForFaceEdge(net, face.id, edgeIndex);
+      // Nets that are linked only in 3D are still cut along that edge.
+      if (conn && !conn.separate && isPresent(conn.faceAId === face.id ? conn.faceBId : conn.faceAId)) return;
+      visit(face, edgeIndex);
+    }));
+  };
+
+  if (strategy === 'all') {
+    forEachOpenEdge(facesToPrint, id => printedFaceIds.has(id), (face, edgeIndex) => {
+      if (createTab(face, edgeIndex)) result.push({ faceId: face.id, edgeIndex });
+    });
+  } else {
+    const graph = build3DCoincidenceGraph(net, facesToPrint[0]?.id);
+    const getGroupKey = (face: PlacedFace, edgeIndex: number) => {
+      const info = graph.edgeInfoByRefKey[faceEdgeRefKey(face.id, edgeIndex)];
+      return info ? [info.startGroupId, info.endGroupId].sort().join('|') : `${face.id}:${edgeIndex}`;
+    };
+    type Candidate = TabRef & { netIndex: number; tab: Outline };
+    const chooseTab = (group: Candidate[], faces: (candidate: Candidate) => Outline[], tabs: (candidate: Candidate) => Outline[]) => {
+      let best = group[0];
+      let bestScore = Infinity;
+      group.forEach(candidate => {
+        const score = scoreTab(candidate.tab, faces(candidate), tabs(candidate));
+        if (score < bestScore) {
+          bestScore = score;
+          best = candidate;
+        }
+      });
+      return best;
+    };
+    const collect = (faces: PlacedFace[], isPresent: (faceId: string) => boolean, netOf: Map<string, number>) => {
+      const groups = new Map<string, Candidate[]>();
+      forEachOpenEdge(faces, isPresent, (face, edgeIndex) => {
+        const tab = createTab(face, edgeIndex);
+        if (!tab) return;
+        const key = getGroupKey(face, edgeIndex);
+        groups.set(key, [...(groups.get(key) || []), { netIndex: netOf.get(face.id)!, faceId: face.id, edgeIndex, tab }]);
+      });
+      return groups;
+    };
+
+    // Edges shared by two nets come first and look at every net, printed or not. That way both nets agree on
+    // which one gets the tab, even when they are printed one after the other.
+    const nets = getAllComponents(net, getPlanarComponent);
+    const netOf = new Map<string, number>();
+    nets.forEach((ids, index) => ids.forEach(id => netOf.set(id, index)));
+    const netFaces: Outline[][] = nets.map(() => []);
+    const netTabs: Outline[][] = nets.map(() => []);
+    const allFaces = Object.values(net.faces) as PlacedFace[];
+    allFaces.forEach(face => {
+      netFaces[netOf.get(face.id)!].push(getOutline(face));
+    });
+    const decided = new Set<string>();
+    const printedTabs: Outline[] = [];
+    if (nets.length > 1) {
+      collect(allFaces, () => true, netOf).forEach((group, key) => {
+        if (group.every(candidate => candidate.netIndex === group[0].netIndex)) return;
+        decided.add(key);
+        const chosen = chooseTab(group, candidate => netFaces[candidate.netIndex], candidate => netTabs[candidate.netIndex]);
+        netTabs[chosen.netIndex].push(chosen.tab);
+        if (!printedFaceIds.has(chosen.faceId)) return;
+        result.push({ faceId: chosen.faceId, edgeIndex: chosen.edgeIndex });
+        printedTabs.push(chosen.tab);
+      });
+    }
+
+    const printedOutlines = facesToPrint.map(getOutline);
+    collect(facesToPrint, id => printedFaceIds.has(id), netOf).forEach((group, key) => {
+      if (decided.has(key)) return;
+      const { faceId, edgeIndex, tab } = chooseTab(group, () => printedOutlines, () => printedTabs);
+      printedTabs.push(tab);
+      result.push({ faceId, edgeIndex });
+    });
+  }
+  return result;
+}
+
+// Outlines of the pieces and their tabs for the packing
+function createPieces(net: PolyNet, faces: PlacedFace[], pieceOf: Map<string, number>, tabs: TabRef[]): PackPiece[] {
+  const pieces = Array.from({ length: new Set(pieceOf.values()).size }, () => ({ edges: [] as number[], tabEdges: [] as number[] }));
+  const add = (list: number[], face: PlacedFace, edgeIndex: number) => {
+    const [p, q] = getEdgeWorldPoints(face.def.vertices, getTransform(face), edgeIndex);
+    list.push(p.x, p.y, q.x, q.y);
+  };
+  faces.forEach(face => face.def.vertices.forEach((_, edgeIndex) => {
+    const conn = getConnectionForFaceEdge(net, face.id, edgeIndex);
+    const isInner = conn && !conn.separate && pieceOf.has(conn.faceAId) && pieceOf.has(conn.faceBId);
+    if (!isInner) add(pieces[pieceOf.get(face.id)!].edges, face, edgeIndex);
+  }));
+  tabs.forEach(({ faceId, edgeIndex }) => add(pieces[pieceOf.get(faceId)!].tabEdges, net.faces[faceId], edgeIndex));
+  return pieces.map(({ edges, tabEdges }) => ({ edges: Float64Array.from(edges), tabEdges: Float64Array.from(tabEdges) }));
+}
+
+// Edge length in cm for a scale in mm per internal unit (an edge is 60), rounded down to stay inside the margins
+const toEdgeLength = (scale: number) => Math.floor(scale * 6 * 1000) / 1000;
+
+function getExtent(geometry: { faces: { points: Point2D[] }[]; tabs: { points: Point2D[] }[] }, degrees: number) {
+  const [c, s] = [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)];
+  let [minX, maxX, minY, maxY] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const list of [geometry.faces, geometry.tabs]) {
+    for (const { points } of list) {
+      for (const p of points) {
+        const x = p.x * c - p.y * s;
+        const y = p.x * s + p.y * c;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return minX === Infinity ? { w: 1, h: 1, cx: 0, cy: 0 } : { w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+}
+
 export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, uiTheme, paperTheme, customPaperColor, onClose }) => {
   const [paperSize, setPaperSize] = useState<'A4' | 'A3' | 'Letter'>('A4');
   const [unit, setUnit] = useState<'cm' | 'in'>('cm');
@@ -78,6 +261,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
   const [margin, setMargin] = useState(10); // mm
   const [lineWidth, setLineWidth] = useState(0.2); // mm - Thicker default
   const [rotationOffset, setRotationOffset] = useState(0); // degrees
+  const [isArranged, setIsArranged] = useState(false);
+  const [isPacking, setIsPacking] = useState(false);
+  const [arrangement, setArrangement] = useState<Arrangement | null>(null);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -121,226 +307,120 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
       return Object.values(net.faces) as PlacedFace[];
   }, [net, selectedFaceIds]);
 
-  // Calculate Raw Geometry in Internal Units, Centered
-  const geometry = useMemo(() => {
-      if (facesToPrint.length === 0) return { faces: [], tabs: [], bounds: null };
+  // Faces that hang together on the paper
+  const pieceOf = useMemo(() => {
+      const printed = Object.fromEntries(facesToPrint.map(face => [face.id, face]));
+      const part = { faces: printed, connections: net.connections.filter(conn => printed[conn.faceAId] && printed[conn.faceBId]) };
+      const result = new Map<string, number>();
+      getAllComponents(part, getPlanarComponent).forEach((ids, index) => ids.forEach(id => result.set(id, index)));
+      return result;
+  }, [facesToPrint, net]);
 
-      const printedFaceIds = new Set(facesToPrint.map((f: PlacedFace) => f.id));
-      const rawFaces: { points: Point2D[], color: string }[] = [];
-      const rawTabs: { points: Point2D[] }[] = [];
-      const facePolygonsById: Record<string, Point2D[]> = {};
+  const tabHeightFor = (length: number) => (tabHeightCm * 60) / length;
+  const chosenTabs = useMemo(
+      () => (showTabs && !arrangement ? chooseTabs(net, facesToPrint, tabStrategy, tabHeightFor(edgeLength), tabAngle) : []),
+      [facesToPrint, net, showTabs, tabAngle, tabHeightCm, tabStrategy, edgeLength, arrangement]
+  );
 
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      
-      const updateBounds = (p: Point2D) => {
-          minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-          minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+  // Faces and tabs in internal units (60 = edge length), for the given edge length in cm
+  const createGeometry = (length: number) => {
+      const height = tabHeightFor(length);
+      const faces = facesToPrint.map(face => ({
+          piece: pieceOf.get(face.id)!,
+          color: face.def.color,
+          points: face.def.vertices.map(vertex => applyTransform2D(getTransform(face), vertex))
+      }));
+      const tabs = (arrangement ? arrangement.tabs : chosenTabs).map(({ faceId, edgeIndex }) => ({
+          piece: pieceOf.get(faceId)!,
+          points: getTabPoints(net.faces[faceId], edgeIndex, height, tabAngle)
+      }));
+      if (!arrangement) return { faces, tabs };
+
+      // The nets keep their places on the paper when the edge length gets smaller than the arrangement allows.
+      const { places, scale } = arrangement;
+      const unitsPerMm = 1 / Math.min(scale, length / 6);
+      const boxes = places.map(() => ({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }));
+      faces.forEach(({ piece, points }) => points.forEach(({ x, y }) => {
+          const box = boxes[piece];
+          box.minX = Math.min(box.minX, x); box.maxX = Math.max(box.maxX, x);
+          box.minY = Math.min(box.minY, y); box.maxY = Math.max(box.maxY, y);
+      }));
+      const move = ({ piece, points, ...rest }: { piece: number; points: Point2D[] }) => {
+          const { angle, x, y } = places[piece];
+          const [c, s] = [Math.cos(angle), Math.sin(angle)];
+          const [cx, cy] = [(boxes[piece].minX + boxes[piece].maxX) / 2, (boxes[piece].minY + boxes[piece].maxY) / 2];
+          const [dx, dy] = [((c * cx - s * cy) * scale + x) * unitsPerMm, ((s * cx + c * cy) * scale + y) * unitsPerMm];
+          return { ...rest, piece, points: points.map(p => ({ x: c * (p.x - cx) - s * (p.y - cy) + dx, y: s * (p.x - cx) + c * (p.y - cy) + dy })) };
       };
+      return { faces: faces.map(face => ({ ...move(face), color: face.color })), tabs: tabs.map(move) };
+  };
+  const geometry = useMemo(() => createGeometry(edgeLength), [facesToPrint, net, pieceOf, chosenTabs, arrangement, tabAngle, tabHeightCm, edgeLength]);
 
-      facesToPrint.forEach((f: PlacedFace) => {
-          if (!f || !f.transform) return; 
-
-          const tx = createTransform2D(f.transform.x, f.transform.y, f.transform.rotation);
-          // Face Points
-          const worldVerts = f.def.vertices.map(v => applyTransform2D(tx, v));
-          facePolygonsById[f.id] = worldVerts;
-          rawFaces.push({ points: worldVerts, color: f.def.color });
-          worldVerts.forEach(updateBounds);
-      });
-
-      if (showTabs) {
-        const rootId = facesToPrint[0]?.id;
-        const graph = tabStrategy === 'shared3d' && rootId ? build3DCoincidenceGraph(net, rootId) : null;
-        const candidateGroups = new Map<string, Array<{ points: Point2D[] }>>();
-
-        facesToPrint.forEach((face: PlacedFace) => {
-          const tx = createTransform2D(face.transform.x, face.transform.y, face.transform.rotation);
-
-          face.def.vertices.forEach((_, edgeIndex) => {
-            const conn = net.connections.find(connection =>
-              (connection.faceAId === face.id && connection.edgeAIndex === edgeIndex) ||
-              (connection.faceBId === face.id && connection.edgeBIndex === edgeIndex)
-            );
-
-            if (conn) {
-              const neighborId = conn.faceAId === face.id ? conn.faceBId : conn.faceAId;
-              if (printedFaceIds.has(neighborId)) {
-                return;
-              }
-            }
-
-            const [p1, p2] = getEdgeWorldPoints(face.def.vertices, tx, edgeIndex);
-            const edgeWorldLength = Math.sqrt((p1.x - p2.x) ** 2 + (p1.y - p2.y) ** 2);
-            if (edgeWorldLength <= 1) return;
-
-            const tabHeightInternal = (tabHeightCm * 60) / edgeLength;
-            const tabPoly = generateGlueTab(p1, p2, tabHeightInternal, tabAngle);
-            if (tabPoly.length === 0) return;
-
-            let groupKey = `${face.id}:${edgeIndex}`;
-            if (graph) {
-              const info = graph.edgeInfoByRefKey[faceEdgeRefKey(face.id, edgeIndex)];
-              if (info) {
-                groupKey = [info.startGroupId, info.endGroupId].sort().join('|');
-              }
-            }
-
-            const group = candidateGroups.get(groupKey) || [];
-            group.push({ points: tabPoly });
-            candidateGroups.set(groupKey, group);
-          });
-        });
-
-        const selectedTabs: Point2D[][] = [];
-
-        candidateGroups.forEach(group => {
-          if (tabStrategy === 'all') {
-            group.forEach(candidate => {
-              rawTabs.push({ points: candidate.points });
-              selectedTabs.push(candidate.points);
-              candidate.points.forEach(updateBounds);
-            });
-            return;
-          }
-
-          let bestCandidate: Point2D[] | null = null;
-          let bestScore = Infinity;
-
-          group.forEach(candidate => {
-            let score = 0;
-
-            Object.values(facePolygonsById).forEach(facePolygon => {
-              if (polygonIntersectsPolygon(candidate.points, facePolygon)) {
-                score += 100;
-              }
-            });
-
-            selectedTabs.forEach(existingTab => {
-              if (polygonIntersectsPolygon(candidate.points, existingTab)) {
-                score += 25;
-              }
-            });
-
-            const inwardPoints = candidate.points.slice(1, candidate.points.length - 1);
-            inwardPoints.forEach(point => {
-              Object.values(facePolygonsById).forEach(facePolygon => {
-                if (isPointInPolygon(point, facePolygon)) {
-                  score += 10;
-                }
-              });
-            });
-
-            if (score < bestScore) {
-              bestScore = score;
-              bestCandidate = candidate.points;
-            }
-          });
-
-          if (bestCandidate) {
-            rawTabs.push({ points: bestCandidate });
-            selectedTabs.push(bestCandidate);
-            bestCandidate.forEach(updateBounds);
-          }
-        });
+  // The nets are packed again whenever the paper or the tabs change while they are arranged.
+  useEffect(() => {
+      if (!isArranged || facesToPrint.length === 0) {
+          setArrangement(null);
+          return;
       }
-      
-      const cx = (minX + maxX) / 2;
-      const cy = (minY + maxY) / 2;
-
-      // Return Centered Geometry
-      return {
-          faces: rawFaces.map(f => ({ ...f, points: f.points.map(p => ({ x: p.x - cx, y: p.y - cy })) })),
-          tabs: rawTabs.map(t => ({ points: t.points.map(p => ({ x: p.x - cx, y: p.y - cy })) })),
-          // Bounds of centered geometry (0-centered)
-          bounds: { minX: minX - cx, maxX: maxX - cx, minY: minY - cy, maxY: maxY - cy }
+      const tabs = showTabs ? chooseTabs(net, facesToPrint, tabStrategy, tabHeightFor(edgeLength), tabAngle) : [];
+      const pieces = createPieces(net, facesToPrint, pieceOf, tabs);
+      const page = {
+          width: paper.width - 2 * margin,
+          height: paper.height - 2 * margin,
+          gap: PIECE_GAP + lineWidth,
+          tabHeight: tabHeightCm * 10,
+          tabAngle
       };
-  }, [facesToPrint, net, showTabs, tabAngle, tabHeightCm, tabStrategy]);
+      setIsPacking(true);
+      const stop = startPacking(pieces, page, result => {
+          setArrangement({ ...result, tabs });
+          setRotationOffset(0);
+          setEdgeLength(toEdgeLength(result.scale));
+      }, error => {
+          if (error) console.error(error);
+          setIsPacking(false);
+      });
+      return () => {
+          stop();
+          setIsPacking(false);
+      };
+  }, [isArranged, facesToPrint, net, pieceOf, paper, margin, showTabs, tabStrategy, tabHeightCm, tabAngle]);
 
-  // Calculate metrics of the rotated shape (bounds and center shift)
-  // This is crucial for properly centering the rotated shape on the page
-  const rotatedMetrics = useMemo(() => {
-     if (!geometry.bounds) return { w: 1, h: 1, cx: 0, cy: 0 };
-     
-     const rad = rotationOffset * Math.PI / 180;
-     const c = Math.cos(rad);
-     const s = Math.sin(rad);
-     
-     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-     
-     const process = (pts: Point2D[]) => {
-         pts.forEach(p => {
-             const nx = p.x * c - p.y * s;
-             const ny = p.x * s + p.y * c;
-             minX = Math.min(minX, nx); maxX = Math.max(maxX, nx);
-             minY = Math.min(minY, ny); maxY = Math.max(maxY, ny);
-         });
-     };
-     
-     geometry.faces.forEach(f => process(f.points));
-     geometry.tabs.forEach(t => process(t.points));
-     
-     if (minX === Infinity) return { w: 1, h: 1, cx: 0, cy: 0 };
-
-     return { 
-        w: maxX - minX, 
-        h: maxY - minY,
-        cx: (minX + maxX) / 2,
-        cy: (minY + maxY) / 2
-     };
-  }, [geometry, rotationOffset]);
+  // Size and centre of the rotated shape, for centering it on the page
+  const rotatedMetrics = useMemo(() => getExtent(geometry, rotationOffset), [geometry, rotationOffset]);
 
   // 1 unit (internal 60) = edgeLength cm.
   // scaleK maps internal unit -> mm
   const scaleK = (edgeLength * 10) / 60;
 
-  const handleAutoRotate = () => {
-      if (!geometry.bounds) return;
-      const safeW = paper.width - margin * 2;
-      const safeH = paper.height - margin * 2;
-      
-      let bestAngle = 0;
-      let maxScale = 0;
-      
-      const allPoints: Point2D[] = [];
-      geometry.faces.forEach(f => allPoints.push(...f.points));
-      geometry.tabs.forEach(t => allPoints.push(...t.points));
-      
-      for (let ang = 0; ang < 180; ang += 1) {
-          const rad = ang * Math.PI / 180;
-          const c = Math.cos(rad);
-          const s = Math.sin(rad);
-          
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-          for (const p of allPoints) {
-             const nx = p.x * c - p.y * s;
-             const ny = p.x * s + p.y * c;
-             if (nx < minX) minX = nx; if (nx > maxX) maxX = nx;
-             if (ny < minY) minY = ny; if (ny > maxY) maxY = ny;
-          }
-          
-          const w = maxX - minX;
-          const h = maxY - minY;
-          if (w < 0.001 || h < 0.001) continue;
-
-          const s1 = Math.min(safeW / w, safeH / h);
-          if (s1 > maxScale) {
-              maxScale = s1;
-              bestAngle = ang;
-          }
+  // Largest edge length at which everything fits. Tabs keep their height in cm, so it takes a few rounds.
+  const fitEdgeLength = (degrees: number) => {
+      let length = edgeLength;
+      for (let round = 0; round < 12; round += 1) {
+          const { w, h } = getExtent(createGeometry(length), degrees);
+          length = Math.min((paper.width - margin * 2) / w, (paper.height - margin * 2) / h) * 6;
       }
-      
-      setRotationOffset(bestAngle);
-      // Internal unit (60) -> edgeLength (mm = maxScale * 60). 
-      // edgeLength in state is in cm. So: maxScale * 60 / 10 = maxScale * 6
-      // Floor to 3 decimals to be safe inside margins
-      setEdgeLength(Math.floor(maxScale * 6 * 1000) / 1000);
+      return Math.floor(length * 1000) / 1000;
   };
 
   const handleFitToPage = () => {
-      const safeW = paper.width - margin * 2;
-      const safeH = paper.height - margin * 2;
-      const scaleNeeded = Math.min(safeW / rotatedMetrics.w, safeH / rotatedMetrics.h);
-      setEdgeLength(Math.floor(scaleNeeded * 6 * 1000) / 1000);
+      if (facesToPrint.length === 0) return;
+      setEdgeLength(arrangement ? toEdgeLength(arrangement.scale) : fitEdgeLength(rotationOffset));
+  };
+
+  const handleAutoRotate = () => {
+      if (arrangement || facesToPrint.length === 0) {
+          handleFitToPage();
+          return;
+      }
+      let best = { angle: 0, scale: 0 };
+      for (let angle = 0; angle < 180; angle += 1) {
+          const { w, h } = getExtent(geometry, angle);
+          const scale = Math.min((paper.width - margin * 2) / w, (paper.height - margin * 2) / h);
+          if (scale > best.scale) best = { angle, scale };
+      }
+      setRotationOffset(best.angle);
+      setEdgeLength(fitEdgeLength(best.angle));
   };
 
   // We apply rotation, then recenter (translate by -cx, -cy), then scale, then move to page center.
@@ -513,6 +593,17 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                              <RotateCw size={14} /> Optimize
                          </button>
                       </div>
+                      <button
+                          onClick={() => setIsArranged(previous => !previous)}
+                          aria-pressed={isArranged}
+                          className={`mt-2 flex w-full items-center justify-center gap-1 rounded border py-1.5 text-xs font-medium ${isArranged ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700' : 'border-blue-200 bg-blue-100 text-blue-700 hover:bg-blue-200'}`}
+                          title="Move and turn the nets so that they get as large as possible on this paper"
+                      >
+                          <LayoutGrid size={14} /> Arrange Nets
+                      </button>
+                      {isPacking && (
+                        <div className="progress-running mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200" role="status" aria-label="Arranging the nets"><div className="h-full w-1/3 rounded-full bg-blue-600" /></div>
+                      )}
                    </div>
                 </section>
 

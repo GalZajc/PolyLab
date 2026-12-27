@@ -3,8 +3,8 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { PolyNet, PlacedFace, MagnetEdge, MagnetMode, MagnetVertex } from '../types';
-import { compute3DLayout, applyMatrix4, Mat4, MagnetGuidePreview3D } from '../utils/math';
+import { PolyNet, PlacedFace, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from '../types';
+import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 
 // Fix for missing Intrinsic elements in JSX (Three.js + HTML)
@@ -37,7 +37,7 @@ interface Viewer3DProps {
   onSelectFace: (id: string, multi: boolean) => void;
   onClearSelection?: () => void;
   rootId?: string;
-  activeTool: 'select' | 'link' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
+  activeTool: ToolName;
   selectedMagnetEdges?: MagnetEdge[];
   selectedMagnetVertices?: MagnetVertex[];
   magnetMode?: MagnetMode;
@@ -58,7 +58,13 @@ interface Viewer3DProps {
   setHoveredEdge?: (edge: { faceId: string, edgeIndex: number } | null) => void;
   backgroundTheme?: 'light' | 'dark' | 'custom';
   customBackgroundColor?: string;
+  /** One color for all faces, while the groups of linked nets are shown. */
+  faceColor?: string;
+  /** Moves the camera back until the whole body is visible, once per nonce. */
+  fitRequest?: { nonce: number } | null;
 }
+
+const FIELD_OF_VIEW = 45;
 
 function normalizeFaceColor(color: string): { color: string; opacity: number; transparent: boolean; depthWrite: boolean } {
   if (typeof document === 'undefined') {
@@ -90,8 +96,10 @@ function normalizeFaceColor(color: string): { color: string; opacity: number; tr
   };
 }
 
-const FaceMesh: React.FC<{ 
+// Memoized without the handlers, which always go through the latest props. Imported nets can have thousands of faces.
+const FaceMesh = React.memo<{ 
     face: PlacedFace, 
+    color: string,
     worldMatrix: Mat4, 
     isSelected: boolean,
     isDimmed: boolean,
@@ -99,7 +107,7 @@ const FaceMesh: React.FC<{
     onHover: (id: string | null) => void,
     onSelect?: (id: string, multi: boolean) => void,
     onMiddleClick?: (id: string) => void
-}> = ({ face, worldMatrix, isSelected, isDimmed, isHovered, onHover, onSelect, onMiddleClick }) => {
+}>(({ face, color, worldMatrix, isSelected, isDimmed, isHovered, onHover, onSelect, onMiddleClick }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
@@ -123,7 +131,7 @@ const FaceMesh: React.FC<{
     return tm;
   }, [worldMatrix]);
 
-  const materialProps = useMemo(() => normalizeFaceColor(face.def.color), [face.def.color]);
+  const materialProps = useMemo(() => normalizeFaceColor(color), [color]);
 
   return (
     <group matrixAutoUpdate={false} matrix={matrix}>
@@ -187,19 +195,22 @@ const FaceMesh: React.FC<{
       </lineSegments>
     </group>
   );
-};
+});
 
-const EdgeMesh: React.FC<{ 
+const EdgeMesh = React.memo<{ 
   start: {x:number,y:number,z:number}, 
   end: {x:number,y:number,z:number}, 
   isSelected: boolean,
   isHovered: boolean,
-  onClick: (e: any) => void,
-  onHover: (hovering: boolean) => void,
+  faceId: string,
+  edgeIndex: number,
+  connId?: string,
+  onClick: (faceId: string, edgeIndex: number, connId: string | undefined, e: any) => void,
+  onHover: (edge: { faceId: string, edgeIndex: number } | null) => void,
   interactive?: boolean,
   color?: string,
   selectedColor?: string
-}> = ({ start, end, isSelected, isHovered, onClick, onHover, interactive = true, color, selectedColor = "#dc2626" }) => {
+}>(({ start, end, isSelected, isHovered, faceId, edgeIndex, connId, onClick, onHover, interactive = true, color, selectedColor = "#dc2626" }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const curve = useMemo(() => new THREE.LineCurve3(new THREE.Vector3(start.x, start.y, start.z), new THREE.Vector3(end.x, end.y, end.z)), [start, end]);
   
@@ -211,7 +222,7 @@ const EdgeMesh: React.FC<{
       else finalColor = "black";
   }
   
-  // Keep edges interactive even when transparent so users can still pick them.
+  // An invisible material is not drawn, but its edge can still be picked.
   const isVisible = isSelected || isHovered || !!color;
 
   return (
@@ -245,24 +256,24 @@ const EdgeMesh: React.FC<{
                 pointerStateRef.current = null;
                 return;
             }
-            onClick(e);
+            onClick(faceId, edgeIndex, connId, e);
             pointerStateRef.current = null;
         }) : undefined}
         onPointerOver={interactive ? ((e: any) => { 
             e.stopPropagation(); 
             document.body.style.cursor='pointer'; 
-            onHover(true); 
+            onHover({ faceId, edgeIndex }); 
         }) : undefined}
         onPointerOut={interactive ? ((e: any) => { 
             document.body.style.cursor='auto'; 
-            onHover(false); 
+            onHover(null); 
         }) : undefined}
     >
        <tubeGeometry args={[curve, 1, 3, 8, false]} />
-       <meshBasicMaterial color={finalColor} transparent opacity={isVisible ? 0.8 : 0} depthWrite={false} depthTest={false} />
+       <meshBasicMaterial visible={isVisible} color={finalColor} transparent opacity={0.8} depthWrite={false} depthTest={false} />
     </mesh>
   );
-};
+});
 
 const VertexMesh: React.FC<{
   position: { x: number; y: number; z: number };
@@ -439,7 +450,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   activeTool, selectedMagnetEdges, selectedMagnetVertices, magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
-  backgroundTheme = 'dark', customBackgroundColor
+  backgroundTheme = 'dark', customBackgroundColor, faceColor, fitRequest
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
@@ -515,6 +526,22 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       lastStoredTargetRef.current = controlsRef.current.target.clone();
     }
   }, [faceCenters, pivotRequest, rootId]);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!fitRequest || !controls) return;
+    const target = controls.target as THREE.Vector3;
+    let radius = 0;
+    layout.items.forEach(item => item.face?.def.vertices.forEach(vertex => {
+      const { x, y, z } = applyMatrix4({ x: vertex.x, y: vertex.y, z: 0 }, item.matrix);
+      radius = Math.max(radius, Math.hypot(x - target.x, y - target.y, z - target.z));
+    }));
+    const aspect = Math.min(1, controls.object.aspect || 1);
+    const distance = 1.05 * radius / Math.sin(Math.atan(aspect * Math.tan(FIELD_OF_VIEW * Math.PI / 360)));
+    const offset = (controls.object.position as THREE.Vector3).clone().sub(target);
+    controls.object.position.copy(target).addScaledVector(offset.normalize(), distance);
+    controls.update?.();
+  }, [fitRequest?.nonce]);
   const patchedControlsRef = useRef<any>(null);
   const restoreControlsRef = useRef<(() => void) | null>(null);
 
@@ -656,13 +683,6 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
      // Helper to avoid duplicate edges (A->B vs B->A)
      // We only add edge if it hasn't been added via a connection
      
-     // First, map all connections to their visual endpoints to handle shared edges as single entities
-     const connMap = new Map<string, string>(); // "faceId:edgeIdx" -> connId
-     
-     net.connections.forEach(c => {
-         connMap.set(`${c.faceAId}:${c.edgeAIndex}`, c.id);
-         connMap.set(`${c.faceBId}:${c.edgeBIndex}`, c.id);
-     });
 
      // Iterate all faces in layout
      layout.items.forEach(item => {
@@ -676,7 +696,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
              const end = applyMatrix4({x: nextV.x, y: nextV.y, z: 0}, mat);
              
              const key = `${f.id}:${i}`;
-             const connId = connMap.get(key);
+             const connId = getConnectionForFaceEdge(net, f.id, i)?.id;
              
              if (connId) {
                  if (!processedConnIds.has(connId)) {
@@ -706,13 +726,13 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
      return edges;
   }, [net, layout]);
 
-  const isEdgeSelected = (id: string, isConn: boolean) => {
+  const isEdgeSelected = (id: string, faceId: string, edgeIdx: number, isConn: boolean) => {
       if (activeTool === 'magnet' && selectedMagnetEdges) {
           // Magnet edge IDs are faceId:edgeIdx
           // If this is a shared edge (isConn=true), 'id' is the connId.
           // We need to check if *any* face/edge pair associated with this conn is in magnet selection.
           if (isConn) {
-             const conn = net.connections.find(c => c.id === id);
+             const conn = selectedMagnetEdges.length > 0 ? getConnectionForFaceEdge(net, faceId, edgeIdx) : null;
              if (conn) {
                  return selectedMagnetEdges.some(e => 
                      (e.faceId === conn.faceAId && e.edgeIndex === conn.edgeAIndex) ||
@@ -725,14 +745,14 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       return isConn && selectedConnIds.has(id);
   };
 
-  const isEdgeHovered = (id: string, faceId: string, edgeIdx: number, isConn: boolean) => {
+  const isEdgeHovered = (faceId: string, edgeIdx: number, isConn: boolean) => {
       if (showMagnetVertices || hoveredMagnetVertex) return false;
       // Hover logic matches by faceId/edgeIdx. 
       // If it's a shared edge, hover on *either* side should highlight it.
       if (!hoveredEdge) return false;
       
       if (isConn) {
-          const conn = net.connections.find(c => c.id === id);
+          const conn = getConnectionForFaceEdge(net, faceId, edgeIdx);
           if (conn) {
               return (hoveredEdge.faceId === conn.faceAId && hoveredEdge.edgeIndex === conn.edgeAIndex) ||
                      (hoveredEdge.faceId === conn.faceBId && hoveredEdge.edgeIndex === conn.edgeBIndex);
@@ -782,6 +802,34 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     }
   }, [activeTool]);
 
+  const latestHandlers = {
+    hoverFace: (faceId: string | null) => setHoveredFaceId?.(faceId),
+    selectFace: onSelectFace,
+    pivotFace: (faceId: string) => onRequestPivotFace?.(faceId),
+    hoverEdge: (edge: { faceId: string; edgeIndex: number } | null) => {
+      if (!showMagnetVertices) setHoveredEdge?.(edge);
+    },
+    clickEdge: (faceId: string, edgeIndex: number, connId: string | undefined, event: any) => {
+      if (showMagnetVertices) return;
+      event.stopPropagation();
+      if (activeTool === 'magnet' && onMagnetSelect) {
+        onMagnetSelect(faceId, edgeIndex);
+      } else if (activeTool === 'select' && connId) {
+        onSelectConnection(connId, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
+      }
+    }
+  };
+  const latestHandlersRef = useRef(latestHandlers);
+  latestHandlersRef.current = latestHandlers;
+  // The meshes keep these for good, so new handlers alone do not redraw them.
+  const handlers = useMemo<typeof latestHandlers>(() => ({
+    hoverFace: faceId => latestHandlersRef.current.hoverFace(faceId),
+    selectFace: (faceId, multi) => latestHandlersRef.current.selectFace(faceId, multi),
+    pivotFace: faceId => latestHandlersRef.current.pivotFace(faceId),
+    hoverEdge: edge => latestHandlersRef.current.hoverEdge(edge),
+    clickEdge: (faceId, edgeIndex, connId, event) => latestHandlersRef.current.clickEdge(faceId, edgeIndex, connId, event)
+  }), []);
+
   const handleEmptyPointerMissed = (event: any) => {
     if (event?.button !== 0) return;
     const now = performance.now();
@@ -803,7 +851,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
 
   return (
     <div ref={containerRef} className={`flex-1 relative h-full ${backgroundTheme === 'dark' ? 'bg-gray-900' : backgroundTheme === 'light' ? 'bg-gray-100' : ''}`} style={backgroundTheme === 'custom' ? { backgroundColor } : undefined} onContextMenu={e => e.preventDefault()}>
-      <Canvas shadows camera={{ position: [0, 0, -500], up: [0, -1, 0], fov: 45, near: 1, far: 20000 }} onPointerMissed={handleEmptyPointerMissed}>
+      <Canvas shadows camera={{ position: [0, 0, -500], up: [0, -1, 0], fov: FIELD_OF_VIEW, near: 1, far: 200000 }} onPointerMissed={handleEmptyPointerMissed}>
         <color attach="background" args={[backgroundColor]} />
         <ambientLight intensity={0.7} />
         <directionalLight position={[100, -200, -100]} intensity={0.8} />
@@ -838,17 +886,14 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                  <FaceMesh 
                    key={item.face.id} 
                    face={item.face} 
+                    color={faceColor ?? item.face.def.color}
                     worldMatrix={item.matrix} 
                     isSelected={selectedFaceIds.has(item.face.id)}
                    isDimmed={isPanning}
                    isHovered={hoveredFaceId === item.face.id}
-                   onHover={(id) => setHoveredFaceId && setHoveredFaceId(id)}
-                   onSelect={(faceId, multi) => {
-                     if (activeTool === 'select' || activeTool === 'rotate' || activeTool === 'flip' || activeTool === 'bucket' || activeTool === 'link' || activeTool === 'lasso' || activeTool === 'magnet') {
-                       onSelectFace(faceId, multi);
-                     }
-                   }}
-                   onMiddleClick={faceId => onRequestPivotFace?.(faceId)}
+                   onHover={handlers.hoverFace}
+                   onSelect={handlers.selectFace}
+                   onMiddleClick={handlers.pivotFace}
                  />
                );
             })}
@@ -857,23 +902,14 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 key={e.id} 
                 start={e.start} 
                 end={e.end} 
-                isSelected={isEdgeSelected(e.id, e.isConnection)}
-                isHovered={isEdgeHovered(e.id, e.faceId, e.edgeIdx, e.isConnection)}
+                faceId={e.faceId}
+                edgeIndex={e.edgeIdx}
+                connId={e.connId}
+                isSelected={isEdgeSelected(e.id, e.faceId, e.edgeIdx, e.isConnection)}
+                isHovered={isEdgeHovered(e.faceId, e.edgeIdx, e.isConnection)}
                 interactive={!showMagnetVertices}
-                onHover={(hovering) => {
-                  if (!setHoveredEdge || showMagnetVertices) return;
-                  setHoveredEdge(hovering ? { faceId: e.faceId, edgeIndex: e.edgeIdx } : null);
-                }}
-                onClick={(ev) => { 
-                    if (showMagnetVertices) return;
-                    ev.stopPropagation(); 
-                    if (activeTool === 'magnet' && onMagnetSelect) {
-                        onMagnetSelect(e.faceId, e.edgeIdx);
-                    } else if (activeTool === 'select' && e.isConnection) {
-                        const isMulti = ev.nativeEvent.ctrlKey || ev.nativeEvent.shiftKey;
-                        onSelectConnection(e.id, isMulti);
-                    }
-                }}
+                onHover={handlers.hoverEdge}
+                onClick={handlers.clickEdge}
                 selectedColor={activeTool === 'magnet' ? '#0ea5e9' : '#dc2626'}
               />
             ))}
