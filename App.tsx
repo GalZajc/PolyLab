@@ -1631,7 +1631,7 @@ const App: React.FC = () => {
   const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select') || (selectedFaceIds.size > 0 && activeTool === 'rotate');
 
   return (
-    <div className={`flex h-screen w-screen overflow-hidden font-sans ${themes.ui === 'dark' ? 'ui-theme-dark bg-[#141414] text-gray-100' : 'bg-white text-gray-800'}`}>
+    <div className={`flex h-screen w-screen overflow-clip font-sans ${themes.ui === 'dark' ? 'ui-theme-dark bg-[#141414] text-gray-100' : 'bg-white text-gray-800'}`}>
       <Toolbar 
         activeShape={activeShape}
         onSelectShape={(t) => {

@@ -222,6 +222,26 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const [builderKind, setBuilderKind] = useState<'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'pentagon' | null>(null);
   const [builderTop, setBuilderTop] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
+  const buttonsRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+
+  // In a low window the wheel moves the buttons. The bar itself is not a scroll container, because that would clip the menus beside it.
+  const scrollButtons = (delta: number) => {
+    const bar = toolbarRef.current;
+    const buttons = buttonsRef.current;
+    if (!bar || !buttons) return;
+    const { paddingTop, paddingBottom } = getComputedStyle(bar);
+    const available = bar.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
+    const maxScroll = Math.max(0, buttons.offsetHeight - available);
+    setScrollTop(current => Math.max(0, Math.min(maxScroll, current + delta)));
+  };
+
+  useEffect(() => {
+    const observer = new ResizeObserver(() => scrollButtons(0));
+    observer.observe(toolbarRef.current!);
+    observer.observe(buttonsRef.current!);
+    return () => observer.disconnect();
+  }, []);
 
   const closeMenus = () => {
     setShowNgonInput(false);
@@ -316,7 +336,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   return (
     <>
-      <div ref={toolbarRef} className={`relative z-30 flex h-full w-12 shrink-0 select-none flex-col items-center overflow-visible border-r py-2.5 ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#242424] text-gray-100' : 'border-gray-200 bg-gray-100'}`}>
+      <div
+        ref={toolbarRef}
+        onWheel={event => { if (!(event.target as Element).closest('.menu-panel')) scrollButtons(event.deltaY); }}
+        className={`relative z-30 flex h-full w-12 shrink-0 select-none flex-col items-center overflow-visible border-r py-2.5 ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#242424] text-gray-100' : 'border-gray-200 bg-gray-100'}`}
+      >
+      <div ref={buttonsRef} style={{ marginTop: -scrollTop }} className="flex min-h-full w-full shrink-0 flex-col items-center">
         <button
           onClick={event => {
             event.currentTarget.blur();
@@ -677,6 +702,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               onClose={() => setShowSettings(false)}
             />
           )}
+      </div>
       </div>
     </>
   );
