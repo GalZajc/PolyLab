@@ -31,6 +31,8 @@ interface Canvas2DProps {
   onMagnetSelectVertex?: (faceId: string, vertexIdx: number) => void;
   onRequestSelectTool?: () => void;
   onRequestPivotFace?: (faceId: string) => void;
+  /** Shows the net of the face in the 3D view. */
+  onShowFaceIn3D?: (faceId: string) => void;
   selectedMagnetEdges?: MagnetEdge[];
   selectedMagnetVertices?: MagnetVertex[];
   magnetMode?: MagnetMode;
@@ -113,7 +115,7 @@ const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: 
 export const Canvas2D: React.FC<Canvas2DProps> = ({ 
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
-  activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, selectedMagnetEdges, selectedMagnetVertices,
+  activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
   magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest
@@ -406,6 +408,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           if (clickedFaceId && backgroundClickExitsTool) {
             onRequestSelectTool?.();
             handleSelectMouseDown(worldPos, isMulti);
+          } else if (clickedFaceId) {
+            onShowFaceIn3D?.(clickedFaceId); // so that an edge of this net can be picked in 3D too
           }
        }
        return;

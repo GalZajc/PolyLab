@@ -4,7 +4,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { PolyNet, PlacedFace, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from '../types';
-import { compute3DLayout, computeAll3DLayouts, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
+import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 
 // Fix for missing Intrinsic elements in JSX (Three.js + HTML)
@@ -63,8 +63,6 @@ interface Viewer3DProps {
   customBackgroundColor?: string;
   /** Colors by face, while the groups of linked nets are shown. */
   faceColors?: Map<string, string> | null;
-  /** The net holds every body, not only the one of the root, so that the edges of all of them can be picked. */
-  showsAllNets?: boolean;
   /** Moves the camera back until the whole body is visible, once per nonce. */
   fitRequest?: { nonce: number } | null;
 }
@@ -463,7 +461,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   activeTool, selectedMagnetEdges, selectedMagnetVertices, magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
-  backgroundTheme = 'dark', customBackgroundColor, faceColors, showsAllNets = false, fitRequest
+  backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
@@ -475,7 +473,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   const [isPanning, setIsPanning] = React.useState(false);
   const [hoveredMagnetVertex, setHoveredMagnetVertex] = React.useState<{ faceId: string; vertexIndex: number } | null>(null);
   const [hoveredMagnetGuideIndex, setHoveredMagnetGuideIndex] = React.useState<number | null>(null);
-  const layout = useMemo(() => showsAllNets && rootId ? computeAll3DLayouts(net, rootId) : compute3DLayout(net, rootId), [net, rootId, showsAllNets]);
+  const layout = useMemo(() => compute3DLayout(net, rootId), [net, rootId]);
   const isLinking = activeTool === 'link' || activeTool === 'linkNets';
   const isEmpty = layout.items.length === 0;
   useEffect(() => {
@@ -563,19 +561,6 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     if (fitRequest && controlsRef.current) setCameraDistance(controlsRef.current, getFitDistance(controlsRef.current));
   }, [fitRequest?.nonce]);
 
-  // While all nets are shown, the camera steps back to see them, and returns if it was not zoomed in between.
-  useEffect(() => {
-    const controls = controlsRef.current;
-    if (!showsAllNets || !controls) return;
-    const getDistance = () => (controls.object.position as THREE.Vector3).distanceTo(controls.target);
-    const before = getDistance();
-    const away = getFitDistance(controls);
-    if (away <= before) return;
-    setCameraDistance(controls, away);
-    return () => {
-      if (Math.abs(getDistance() - away) < away * 1e-3) setCameraDistance(controls, before);
-    };
-  }, [showsAllNets]);
   const patchedControlsRef = useRef<any>(null);
   const restoreControlsRef = useRef<(() => void) | null>(null);
 

@@ -27,7 +27,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - `Esc`: return to normal selection / cancel current tool.
 - `R`: rotate selected face component.
 - `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well.
-- `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D, which shows all nets while a link tool is active.
+- `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click a face of another net in 2D to pick its edge in 3D.
 - `Alt+L`: show every group of linked nets in its own color.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.

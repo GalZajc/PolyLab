@@ -1424,7 +1424,6 @@ const App: React.FC = () => {
 
   const visibleNet = useMemo(() => {
       if (!show3D) return { faces: {}, connections: [] };
-      if (isLinking) return net; // edges of different bodies are picked together
       
       // Determine which component to show
       let startId = get3DRootId();
@@ -1436,7 +1435,7 @@ const App: React.FC = () => {
       connectedIds.forEach(id => { if (net.faces[id]) newFaces[id] = net.faces[id]; });
       const newConns = net.connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
       return { faces: newFaces, connections: newConns };
-  }, [get3DRootId, isLinking, net, show3D]);
+  }, [get3DRootId, net, show3D]);
 
   // One color per group of linked nets. A group keeps its color while others are linked or taken apart.
   const groupColors = useMemo(() => {
@@ -1932,6 +1931,7 @@ const App: React.FC = () => {
               onMagnetSelectVertex={handleMagnetSelectVertex}
               onRequestSelectTool={() => activateTool('select')}
               onRequestPivotFace={requestPivotFace}
+              onShowFaceIn3D={focus3DNetOnFace}
               selectedMagnetEdges={displayedMagnetEdges}
               selectedMagnetVertices={selectedMagnetVertices}
               magnetMode={magnetMode}
@@ -1970,7 +1970,6 @@ const App: React.FC = () => {
                     magnetEdgeTargetsConfirmed={magnetEdgeTargetsConfirmed}
                     linkSource={linkSource}
                     onPickLinkEdge={edge => handlePickLinkEdge(edge, true)}
-                    showsAllNets={isLinking}
                     onMagnetSelect={handleMagnetSelect}
                     onMagnetSelectVertex={handleMagnetSelectVertex}
                     onEmptyShortcut={handleEmptySpaceShortcut}
