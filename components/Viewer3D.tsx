@@ -731,9 +731,9 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     });
   }, [hoveredMagnetVertex, layout.items, selectedMagnetVertices, showMagnetVertices]);
   const backgroundColor = backgroundTheme === 'custom'
-    ? (customBackgroundColor || '#111827')
+    ? (customBackgroundColor || '#000000')
     : backgroundTheme === 'dark'
-      ? '#111827'
+      ? '#000000'
       : '#e5e7eb';
 
   useEffect(() => {

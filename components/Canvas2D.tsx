@@ -642,11 +642,11 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
 
   return (
     <div
-      className={`w-full h-full overflow-hidden select-none relative ${isPlacing ? 'cursor-default' : 'cursor-crosshair'}`}
+      className={`w-full h-full overflow-hidden select-none relative ${isPlacing ? 'cursor-default' : 'cursor-outlined-cross'}`}
       style={{
         backgroundColor:
           theme === 'dark'
-            ? '#0f172a'
+            ? '#000000'
             : theme === 'light'
               ? '#ffffff'
               : (customBackgroundColor || '#ffffff')

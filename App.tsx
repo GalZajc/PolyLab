@@ -7,7 +7,7 @@ import { Viewer3D } from './components/Viewer3D';
 import { MathInput } from './components/MathInput';
 import { CalculatorPopup } from './components/CalculatorPopup';
 import { PrintModal } from './components/PrintModal';
-import { ColorBucketPopup } from './components/ColorBucketPopup';
+import { ColorPickerPopup } from './components/ColorPickerPopup';
 import { ExportMeshModal } from './components/ExportMeshModal';
 import { 
   vecAdd, getConnectedComponent, getAlignTransform, mirrorPolyNet, 
@@ -163,8 +163,8 @@ const defaultThemes: ThemeSettings = {
   printPaper: 'light'
 };
 const defaultCustomThemeColors: CustomThemeColors = {
-  canvas2d: '#111827',
-  view3d: '#111827',
+  canvas2d: '#000000',
+  view3d: '#000000',
   printPaper: '#ffffff'
 };
 const defaultOtherSettings: OtherSettings = {
@@ -289,6 +289,7 @@ const App: React.FC = () => {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showExportMeshModal, setShowExportMeshModal] = useState(false);
   const saveFileHandleRef = useRef<any | null>(null);
+  const bucketPreviewNetRef = useRef<PolyNet | null>(null);
   const loadFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Persistent 3D Root
@@ -998,9 +999,10 @@ const App: React.FC = () => {
      }
   };
 
-  const applyBucketColor = useCallback((color: string) => {
-    setLastMagnetAction(null);
+  // Live while the color menu is being dragged; one gesture becomes one undo step in commitBucketColor.
+  const previewBucketColor = useCallback((color: string) => {
     if (!bucketTargetFaceId || !net.faces[bucketTargetFaceId]) return;
+    setLastMagnetAction(null);
 
     const targetDefinition = net.faces[bucketTargetFaceId].def;
     const updatedFaces: Record<string, PlacedFace> = {};
@@ -1011,9 +1013,17 @@ const App: React.FC = () => {
         : face;
     });
 
+    const updatedNet = { ...net, faces: updatedFaces };
+    bucketPreviewNetRef.current = updatedNet;
     setFaceColorOverrides(prev => ({ ...prev, [targetDefinition.type]: color }));
-    pushHistory({ ...net, faces: updatedFaces }, selectedFaceIds, selectedConnIds);
-  }, [bucketTargetFaceId, net, pushHistory, selectedConnIds, selectedFaceIds]);
+    setNet(updatedNet);
+  }, [bucketTargetFaceId, net]);
+
+  const commitBucketColor = useCallback(() => {
+    const previewNet = bucketPreviewNetRef.current;
+    bucketPreviewNetRef.current = null;
+    if (previewNet) pushHistory(previewNet, selectedFaceIds, selectedConnIds);
+  }, [pushHistory, selectedConnIds, selectedFaceIds]);
 
   const selectedRootId = useMemo(() => selectedFaceIds.size > 0 ? Array.from(selectedFaceIds)[0] : undefined, [selectedFaceIds]);
   const isHingeEdge = useCallback((edge: MagnetEdge) => (
@@ -1874,11 +1884,11 @@ const App: React.FC = () => {
 
       {activeTool === 'bucket' && (
         <div className="absolute left-12 top-[8.5rem] z-40">
-          <ColorBucketPopup
-            targetFace={bucketTargetFaceId ? net.faces[bucketTargetFaceId]?.def || null : null}
-            uiTheme={themes.ui}
+          <ColorPickerPopup
+            color={bucketTargetFaceId ? net.faces[bucketTargetFaceId]?.def.color : undefined}
+            onChange={previewBucketColor}
+            onCommit={commitBucketColor}
             onClose={() => { setActiveTool('select'); setBucketTargetFaceId(null); }}
-            onApply={applyBucketColor}
           />
         </div>
       )}

@@ -8,7 +8,7 @@ import {
   shortcutFromKeyboardEvent,
   shortcutFromMouseEvent
 } from '../utils/shortcuts';
-import { ColorBucketPopup } from './ColorBucketPopup';
+import { ColorPickerPopup } from './ColorPickerPopup';
 
 type ThemeMode = 'light' | 'dark';
 type SurfaceThemeMode = 'light' | 'dark' | 'custom';
@@ -234,9 +234,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                           type="button"
                           onClick={() => {
                             onThemeChange(themeKey, mode);
-                            if (mode === 'custom' && themeKey !== 'ui') {
-                              setCustomColorTarget(themeKey as 'canvas2d' | 'view3d' | 'printPaper');
-                            }
+                            setCustomColorTarget(mode === 'custom' && themeKey !== 'ui' && customColorTarget !== themeKey ? themeKey : null);
                           }}
                           className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
                             themes[themeKey] === mode
@@ -297,19 +295,11 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
       </div>
 
       {customColorTarget && (
-        <ColorBucketPopup
-          uiTheme={uiTheme}
-          initialColor={customThemeColors[customColorTarget]}
-          title="Custom Surface Color"
-          description="Pick the background color for this surface."
-          applyLabel="Apply Color"
-          allowAlpha={false}
-          targetFace={null}
-          onApply={color => {
-            onCustomThemeColorChange(customColorTarget, color);
-            onThemeChange(customColorTarget, 'custom');
-            setCustomColorTarget(null);
-          }}
+        <ColorPickerPopup
+          key={customColorTarget}
+          color={customThemeColors[customColorTarget]}
+          alpha={false}
+          onChange={color => onCustomThemeColorChange(customColorTarget, color)}
           onClose={() => setCustomColorTarget(null)}
         />
       )}
