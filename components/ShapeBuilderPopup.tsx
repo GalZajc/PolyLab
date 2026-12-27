@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Calculator, Check, X } from 'lucide-react';
-import { FaceDefinition } from '../types';
+import { ExactShape, FaceDefinition } from '../types';
+import { evaluateExact } from '../utils/expression';
 import {
   createKiteFaceDefinition,
   createParallelogramFaceDefinition,
@@ -10,7 +11,6 @@ import {
 } from '../utils/math';
 import { TriangleGiven, TriangleKey, TriangleValues, isTriangleLength, solveTriangle } from '../utils/triangle';
 import { CalculatorPopup } from './CalculatorPopup';
-import { evaluateExpression } from './MathInput';
 import { MenuPanel } from './MenuPanel';
 
 type BuilderKind = 'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'pentagon';
@@ -115,10 +115,14 @@ const titles: Record<BuilderKind, string> = {
   pentagon: 'Symmetric Pentagon'
 };
 
-// Accepts both 1.5 and 1,5.
-function parseValue(value: string): number | null {
-  return evaluateExpression(value.replace(/^(\s*-?\d*),(\d+\s*)$/, '$1.$2'));
-}
+// Accepts 1.5, 1,5, 1/2, sqrt(3) and Sqrt[3].
+const parseValue = (value: string): number | null => evaluateExact(value)?.value ?? null;
+
+// What was typed, for the exact export.
+const getExactValue = (value: string) => {
+  const result = evaluateExact(value)!;
+  return result.exact ?? result.value;
+};
 
 // Says what is wrong with the entered values, or null when they define a proper polygon.
 function findProblem(kind: Exclude<BuilderKind, 'triangle'>, fields: FieldMap): string | null {
@@ -229,11 +233,13 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
       return;
     }
 
-    onCreate(definition);
+    const exact: ExactShape = kind === 'triangle'
+      ? { kind: 'given-triangle', given: given.map(key => [key, getExactValue(values[key])]), sides: [solvedTriangle!.a, solvedTriangle!.b, solvedTriangle!.c] }
+      : { kind: kind === 'pentagon' ? 'house' : kind, args: fieldSections[kind].flatMap(section => section.fields).map(field => getExactValue(values[field.key])) };
+    onCreate({ ...definition, exact });
     onClose();
   };
 
-  const calcInitialValue = activeCalcField ? parseValue(getFieldText(activeCalcField)) ?? 0 : 0;
 
   return (
     <>
@@ -319,11 +325,12 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
 
       {activeCalcField && (
         <CalculatorPopup
-          initialValue={calcInitialValue}
+          initialExpression={getFieldText(activeCalcField)}
+          isAngle={fieldSections[kind].some(section => section.fields.some(field => field.key === activeCalcField && field.suffix === 'deg'))}
           uiTheme={uiTheme}
           onClose={() => setActiveCalcField(null)}
-          onApply={value => {
-            if (Number.isFinite(value)) setField(activeCalcField, value.toString());
+          onApply={(value, exact, text) => {
+            setField(activeCalcField, /^-?[\d.,]+$/.test(text) ? text : exact ?? value.toString());
             setActiveCalcField(null);
           }}
         />

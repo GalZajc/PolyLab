@@ -12,10 +12,22 @@ export interface Point3D {
 
 export type ShapeType = 'triangle' | 'square' | 'pentagon' | 'hexagon' | 'rhombus' | string;
 
+/** A number for the exact export: Mathematica input such as "Sqrt[2]/3", or an ordinary number when no formula is known. */
+export type ExactNumber = string | number;
+
+/** Which exact polygon a face is. Built-in shapes are recognized by their type and do not need it. */
+export interface ExactShape {
+  kind: 'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'house' | 'given-triangle';
+  args?: ExactNumber[];
+  given?: [string, ExactNumber][]; // the three values that define a triangle
+  sides?: number[]; // and the sides that follow from them
+}
+
 export interface FaceDefinition {
   type: ShapeType;
   vertices: Point2D[]; // Local coordinates centered at (0,0)
   color: string;
+  exact?: ExactShape;
 }
 
 // A face placed in the 2D net
@@ -41,6 +53,7 @@ export interface Connection {
   faceBId: string;
   edgeBIndex: number;
   foldAngle: number; // degrees
+  exactAngle?: { value: number; text: string }; // the typed formula for foldAngle; it counts only while foldAngle equals value
   separate?: boolean; // Joins two nets only in 3D; in 2D and in print they stay apart
 }
 
@@ -76,3 +89,33 @@ export interface MagnetVertex {
 export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
 
 export type MagnetMode = 'regular' | 'vertex' | 'edge';
+
+/** What mathematica/ExactNet.wl says about an exported file, or why there is none. */
+export interface ExactExportReport {
+  error?: string;
+  file?: string;
+  vertices?: number;
+  polygons?: number;
+  /** Vertices written as decimals, because no formula was found. */
+  approximate?: number;
+  /** Fold angles in degrees that nothing determines exactly. */
+  looseAngles?: number[];
+  inexactFaces?: number;
+}
+
+declare global {
+  interface Window {
+    // Provided by electron/preload.cjs
+    polylab: {
+      printSvg: (job: { svg: string; widthMm: number; heightMm: number }) => Promise<{ success: boolean; reason: string }>;
+      /** null when no file was chosen. */
+      exportExact: (job: { input: unknown; defaultName: string }) => Promise<ExactExportReport | null>;
+      cancelExportExact: () => Promise<void>;
+      onExportExactProgress: (listener: (text: string) => void) => () => void;
+      /** Returns what went wrong, or null. */
+      openExpressionNotebook: () => Promise<string | null>;
+      closeExpressionNotebook: () => Promise<void>;
+      onExpression: (listener: (result: { text?: string; value?: number; error?: string }) => void) => () => void;
+    };
+  }
+}

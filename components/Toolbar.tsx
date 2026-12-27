@@ -224,6 +224,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const [showMagnetMenu, setShowMagnetMenu] = useState(false);
   const [showSaveMenu, setShowSaveMenu] = useState(false);
   const [showOpenMenu, setShowOpenMenu] = useState(false);
+  const [showLinkMenu, setShowLinkMenu] = useState(false);
+  const [linkTool, setLinkTool] = useState<'link' | 'linkNets'>('link'); // the variant used last
   const [ngonValue, setNgonValue] = useState('7');
   const [builderKind, setBuilderKind] = useState<'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'pentagon' | null>(null);
   const [builderTop, setBuilderTop] = useState(0);
@@ -255,6 +257,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     setShowMagnetMenu(false);
     setShowSaveMenu(false);
     setShowOpenMenu(false);
+    setShowLinkMenu(false);
     setBuilderKind(null);
     setShowSettings(false);
   };
@@ -278,6 +281,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     document.addEventListener('mousedown', handlePointerDown);
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, []);
+
+  useEffect(() => {
+    if (activeTool === 'link' || activeTool === 'linkNets') setLinkTool(activeTool);
+  }, [activeTool]);
 
   const previewDefinitions = {
     triangle: createTriangleFaceDefinition(3, 4, 5, '#f59e0b'),
@@ -324,7 +331,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     label ? `${title} (${label})` : title;
 
   const handleToolButtonClick = (tool: ToolName) => {
-    if (activeTool === tool || (tool === 'link' && activeTool === 'linkNets')) {
+    if (activeTool === tool) {
       closeMenus();
       onEscapeAction();
       return;
@@ -337,6 +344,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     { mode: 'regular', title: 'Regular Magnet', shortcutAction: 'magnetTool' },
     { mode: 'vertex', title: 'Hinges + Vertices', shortcutAction: 'magnetVertexTool' },
     { mode: 'edge', title: 'Hinges + Edges', shortcutAction: 'magnetEdgeTool' }
+  ];
+
+  const linkOptions: { tool: 'link' | 'linkNets'; title: string; shortcutAction: ShortcutAction }[] = [
+    { tool: 'link', title: 'Glue Nets', shortcutAction: 'linkTool' },
+    { tool: 'linkNets', title: 'Link, Separate in 2D', shortcutAction: 'linkNetsTool' }
   ];
 
   const activeMagnetOption = magnetModeOptions.find(option => option.mode === magnetMode) || magnetModeOptions[0];
@@ -369,7 +381,47 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <div className="mb-1.5 w-8 border-b border-gray-300" />
 
         <ToolButton title={withShortcut('Lasso Select', 'lassoTool')} active={activeTool === 'lasso'} onClick={() => handleToolButtonClick('lasso')} icon={<Lasso size={20} />} />
-        <ToolButton title={`${withShortcut('Link/Glue Nets (Select 2 edges)', 'linkTool')}, separate in 2D (${shortcutTitles.linkNetsTool})`} active={activeTool === 'link' || activeTool === 'linkNets'} onClick={() => handleToolButtonClick('link')} icon={<Link size={20} />} />
+        <div className="relative">
+          <ToolButton title={withShortcut(linkTool === 'link' ? 'Glue Nets (Select 2 edges)' : 'Link Nets, Separate in 2D (Select 2 edges)', linkTool === 'link' ? 'linkTool' : 'linkNetsTool')} active={activeTool === 'link' || activeTool === 'linkNets'} onClick={() => handleToolButtonClick(linkTool)} icon={<Link size={20} />} />
+          <button
+            type="button"
+            onClick={event => {
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.blur();
+              const shouldOpen = !showLinkMenu;
+              closeMenus();
+              setShowLinkMenu(shouldOpen);
+            }}
+            className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
+            aria-label="Open Link Modes"
+          >
+            <ChevronDown size={9} />
+          </button>
+          {showLinkMenu && (
+            <MenuPanel className={`top-0 w-60 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Link Modes</div>
+              <div className="space-y-1">
+                {linkOptions.map(option => (
+                  <button
+                    key={option.tool}
+                    type="button"
+                    onClick={() => {
+                      closeMenus();
+                      onSelectTool(option.tool);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                      linkTool === option.tool ? 'bg-blue-100 text-blue-700' : 'menu-hover text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <span>{option.title}</span>
+                    <span className="text-[11px] text-gray-500">{shortcutTitles[option.shortcutAction]}</span>
+                  </button>
+                ))}
+              </div>
+            </MenuPanel>
+          )}
+        </div>
         <ToolButton title={withShortcut('Rotate Tool (Select face)', 'rotateTool')} active={activeTool === 'rotate'} onClick={() => handleToolButtonClick('rotate')} icon={<RotateCw size={20} />} />
         <ToolButton title={withShortcut('Reflect Selection', 'reflectTool')} active={activeTool === 'flip'} onClick={() => handleToolButtonClick('flip')} icon={<FlipHorizontal size={20} />} />
         <div className="relative">

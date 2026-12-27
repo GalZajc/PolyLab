@@ -8,7 +8,7 @@ import { MathInput } from './components/MathInput';
 import { CalculatorPopup } from './components/CalculatorPopup';
 import { PrintModal } from './components/PrintModal';
 import { ColorPickerPopup } from './components/ColorPickerPopup';
-import { ExportMeshModal } from './components/ExportMeshModal';
+import { ExportMeshModal, MeshExportOptions } from './components/ExportMeshModal';
 import { ImportMeshModal } from './components/ImportMeshModal';
 import { UnfoldDialog } from './components/UnfoldDialog';
 import { 
@@ -18,6 +18,7 @@ import {
 } from './utils/math';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, ShortcutAction, ShortcutDefinition, formatShortcut, matchesShortcut, shortcutToId } from './utils/shortcuts';
 import { buildMeshExportData } from './utils/meshExport';
+import { createExactNetInput } from './utils/exactNet';
 import { isMeshFile } from './utils/meshFiles';
 import { createSourceFromNet, getBounds, moveFaces, NetSource } from './utils/meshToNet';
 import { distinctColors } from './utils/colors';
@@ -154,6 +155,7 @@ const loadStoredSettings = (): Partial<{
   customThemeColors: CustomThemeColors;
   magnetMode: MagnetMode;
   otherSettings: OtherSettings;
+  version: number;
 }> => {
   if (typeof window === 'undefined') return {};
   try {
@@ -182,6 +184,23 @@ const defaultOtherSettings: OtherSettings = {
   showMagnetGuides: true,
   backgroundClickExitsTool: false,
   hideRegularPolygonButtons: false
+};
+
+// The expression the angle was typed with, or its number.
+const getAngleExpression = (conn?: Connection) =>
+  conn?.exactAngle?.value === conn?.foldAngle && conn?.exactAngle && !/^\(?-?[\d/]+\)?$/.test(conn.exactAngle.text)
+    ? conn.exactAngle.text
+    : String(conn?.foldAngle ?? 0);
+
+// Raised when a default shortcut changes, so that settings stored with the old default get the new one.
+const SETTINGS_VERSION = 2;
+const OLD_LINK_NETS_SHORTCUT = shortcutToId({ key: 'l', ctrlOrMeta: true, shift: true });
+
+const updateStoredShortcuts = (shortcuts: Record<ShortcutAction, ShortcutDefinition>, version: number = 1) => {
+  const newId = shortcutToId(DEFAULT_SHORTCUTS.linkNetsTool);
+  const isTaken = Object.values(shortcuts).some(shortcut => shortcutToId(shortcut) === newId);
+  if (version >= SETTINGS_VERSION || isTaken || shortcutToId(shortcuts.linkNetsTool) !== OLD_LINK_NETS_SHORTCUT) return shortcuts;
+  return { ...shortcuts, linkNetsTool: DEFAULT_SHORTCUTS.linkNetsTool };
 };
 
 const sanitizeShortcuts = (value: unknown): Record<ShortcutAction, ShortcutDefinition> => {
@@ -283,12 +302,14 @@ const App: React.FC = () => {
   
   // Tools
   const [activeTool, setActiveTool] = useState<ToolName>('select');
+  const isLinking = activeTool === 'link' || activeTool === 'linkNets';
+  const [linkSource, setLinkSource] = useState<MagnetEdge | null>(null); // the edge picked first, in 2D or in 3D
   const [bucketTargetFaceId, setBucketTargetFaceId] = useState<string | null>(null);
   const [faceColorOverrides, setFaceColorOverrides] = useState<Record<string, string>>({});
   const [useEdgeAlignedRotation, setUseEdgeAlignedRotation] = useState(false);
   
   const [show3D, setShow3D] = useState(() => storedSettings.show3D ?? false);
-  const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, ShortcutDefinition>>(() => sanitizeShortcuts(storedSettings.shortcuts));
+  const [shortcuts, setShortcuts] = useState<Record<ShortcutAction, ShortcutDefinition>>(() => updateStoredShortcuts(sanitizeShortcuts(storedSettings.shortcuts), storedSettings.version));
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [themes, setThemes] = useState<ThemeSettings>(() => sanitizeThemes(storedSettings.themes));
   const [customThemeColors, setCustomThemeColors] = useState<CustomThemeColors>(() => sanitizeCustomThemeColors(storedSettings.customThemeColors));
@@ -389,6 +410,7 @@ const App: React.FC = () => {
   useEffect(() => {
     try {
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+        version: SETTINGS_VERSION,
         show3D,
         shortcuts,
         themes,
@@ -545,7 +567,10 @@ const App: React.FC = () => {
       return;
     }
 
-    if (activeTool === 'link' || activeTool === 'linkNets' || activeTool === 'lasso' || activeTool === 'magnet') {
+    // Missing an edge does not end the tool, unless a click elsewhere is set to do that.
+    if (isLinking && !otherSettings.backgroundClickExitsTool) return;
+
+    if (isLinking || activeTool === 'lasso' || activeTool === 'magnet') {
       handleSelectFaceNormally(faceId, multi, true);
       return;
     }
@@ -553,7 +578,7 @@ const App: React.FC = () => {
     if (activeTool === 'select') {
       handleSelectFaceNormally(faceId, multi);
     }
-  }, [activeTool, handleSelectFaceNormally, net, pushHistory, selectedFaceIds]);
+  }, [activeTool, handleSelectFaceNormally, isLinking, net, otherSettings.backgroundClickExitsTool, pushHistory, selectedFaceIds]);
 
   const handle3DBackgroundClick = useCallback(() => {
     if (!otherSettings.backgroundClickExitsTool) {
@@ -767,19 +792,28 @@ const App: React.FC = () => {
     }
   }, [downloadNetJson, net]);
 
-  const getMeshExportData = useCallback((options: { exportMode: '2d' | '3d'; deduplicateVertices: boolean; triangulate: boolean }) => (
+  const getMeshExportData = useCallback((options: MeshExportOptions) => (
     buildMeshExportData(net, Array.from(selectedFaceIds), options)
   ), [net, selectedFaceIds]);
 
-  const exportMeshVerticesCsv = useCallback((options: { exportMode: '2d' | '3d'; deduplicateVertices: boolean; triangulate: boolean }) => {
+  const exportMeshVerticesCsv = useCallback((options: MeshExportOptions) => {
     const data = getMeshExportData(options);
     void saveTextFile('mesh_vertices.csv', data.verticesCsv, 'text/csv');
   }, [getMeshExportData, saveTextFile]);
 
-  const exportMeshIndicesCsv = useCallback((options: { exportMode: '2d' | '3d'; deduplicateVertices: boolean; triangulate: boolean }) => {
+  const exportMeshIndicesCsv = useCallback((options: MeshExportOptions) => {
     const data = getMeshExportData(options);
     void saveTextFile('mesh_indices.csv', data.indicesCsv, 'text/csv');
   }, [getMeshExportData, saveTextFile]);
+
+  // The app only describes the net. Mathematica finds the exact numbers and writes the file.
+  const exportExactMesh = useCallback(async (options: MeshExportOptions) => {
+    if (Object.keys(net.faces).length === 0) return { error: 'There is nothing to export yet.' };
+    return window.polylab.exportExact({
+      input: createExactNetInput(net, Array.from(selectedFaceIds), options),
+      defaultName: `poly_net_${options.exportMode}.mx`
+    });
+  }, [net, selectedFaceIds]);
 
   const handleDelete = () => {
     setLastMagnetAction(null);
@@ -948,17 +982,39 @@ const App: React.FC = () => {
 
   const handleCommitRotation = () => pushHistory(net);
 
-  const handleFoldChange = (val: number) => {
+  // A typed expression is kept beside its value for the exact export.
+  const withFoldAngle = (value: number, exact: string | null): PolyNet => ({
+    ...net,
+    connections: net.connections.map(c =>
+      selectedConnIds.has(c.id) ? { ...c, foldAngle: value, exactAngle: exact ? { value, text: exact } : undefined } : c
+    )
+  });
+
+  const handleFoldChange = (val: number, exact: string | null = null) => {
     setLastMagnetAction(null);
     if (selectedConnIds.size === 0) return;
-    const newConns = net.connections.map(c => 
-      selectedConnIds.has(c.id) ? { ...c, foldAngle: val } : c
-    );
-    setNet({ ...net, connections: newConns });
+    setNet(withFoldAngle(val, exact));
   };
 
   const handleFoldCommit = () => pushHistory(net);
   
+  useEffect(() => {
+    if (!isLinking) setLinkSource(null);
+  }, [isLinking]);
+
+  const handlePickLinkEdge = (edge: MagnetEdge | null, in3D: boolean = false) => {
+    // In 3D both sides of a link are one edge, so one click glues them in 2D.
+    const linked = in3D && edge && activeTool === 'link' && !linkSource ? getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex) : null;
+    if (linked?.separate) {
+      handleLinkEdges(linked.faceAId, linked.edgeAIndex, linked.faceBId, linked.edgeBIndex);
+      return;
+    }
+    if (edge && linkSource && linkSource.faceId !== edge.faceId && net.faces[linkSource.faceId]) {
+      handleLinkEdges(linkSource.faceId, linkSource.edgeIndex, edge.faceId, edge.edgeIndex);
+    }
+    setLinkSource(linkSource ? null : edge);
+  };
+
   const handleLinkEdges = (faceAId: string, edgeAIdx: number, faceBId: string, edgeBIdx: number) => {
      setLastMagnetAction(null);
      if (!net.faces[faceAId] || !net.faces[faceBId]) return;
@@ -1368,6 +1424,7 @@ const App: React.FC = () => {
 
   const visibleNet = useMemo(() => {
       if (!show3D) return { faces: {}, connections: [] };
+      if (isLinking) return net; // edges of different bodies are picked together
       
       // Determine which component to show
       let startId = get3DRootId();
@@ -1379,7 +1436,7 @@ const App: React.FC = () => {
       connectedIds.forEach(id => { if (net.faces[id]) newFaces[id] = net.faces[id]; });
       const newConns = net.connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
       return { faces: newFaces, connections: newConns };
-  }, [get3DRootId, net, show3D]);
+  }, [get3DRootId, isLinking, net, show3D]);
 
   // One color per group of linked nets. A group keeps its color while others are linked or taken apart.
   const groupColors = useMemo(() => {
@@ -1731,11 +1788,8 @@ const App: React.FC = () => {
     get3DRootId
   ]);
 
-  let displayFoldAngle = 0;
-  if (selectedConnIds.size > 0) {
-      const c = net.connections.find(conn => conn.id === Array.from(selectedConnIds)[0]);
-      if (c) displayFoldAngle = c.foldAngle;
-  }
+  const displayedConnection = selectedConnIds.size > 0 ? net.connections.find(conn => conn.id === Array.from(selectedConnIds)[0]) : undefined;
+  const displayFoldAngle = displayedConnection?.foldAngle ?? 0;
   const firstSelectedFace = selectedRootId ? net.faces[selectedRootId] : null;
   const currentRotationDeg = firstSelectedFace ? (firstSelectedFace.transform.rotation * 180 / Math.PI) : 0;
   const selectedFaceIsIrregular = useMemo(() => {
@@ -1872,7 +1926,7 @@ const App: React.FC = () => {
               activeShape={activeShape} activeTemplate={activeTemplate} faceColorOverrides={faceColorOverrides}
               selectedFaceIds={selectedFaceIds} onSelectionChange={handleSelectionChange}
               onMoveFaces={handleMoveFaces} onRotateFaces={handleRotateFaces}
-              activeTool={activeTool} onLinkEdges={handleLinkEdges} onFlipSelection={handleFlipSelection}
+              activeTool={activeTool} linkSource={linkSource} onPickLinkEdge={handlePickLinkEdge} onFlipSelection={handleFlipSelection}
               onBucketPickFace={(faceId) => { setBucketTargetFaceId(faceId); focus3DNetOnFace(faceId); }}
               onMagnetSelect={handleMagnetSelect}
               onMagnetSelectVertex={handleMagnetSelectVertex}
@@ -1896,7 +1950,7 @@ const App: React.FC = () => {
           {show3D && (
             <>
               <div 
-                className={`w-1 cursor-col-resize z-30 relative transition-colors flex items-center justify-center group ${themes.ui === 'dark' ? 'bg-slate-600 hover:bg-slate-400' : 'bg-gray-200 hover:bg-blue-400'}`}
+                className={`w-1 cursor-col-resize z-10 relative transition-colors flex items-center justify-center group ${themes.ui === 'dark' ? 'bg-slate-600 hover:bg-slate-400' : 'bg-gray-200 hover:bg-blue-400'}`}
                 onMouseDown={handleSplitMouseDown}
               >
                   <div className={`w-0.5 h-4 rounded transition-colors ${themes.ui === 'dark' ? 'bg-slate-300 group-hover:bg-white' : 'bg-gray-400 group-hover:bg-white'}`} />
@@ -1914,6 +1968,9 @@ const App: React.FC = () => {
                     selectedMagnetVertices={selectedMagnetVertices}
                     magnetMode={magnetMode}
                     magnetEdgeTargetsConfirmed={magnetEdgeTargetsConfirmed}
+                    linkSource={linkSource}
+                    onPickLinkEdge={edge => handlePickLinkEdge(edge, true)}
+                    showsAllNets={isLinking}
                     onMagnetSelect={handleMagnetSelect}
                     onMagnetSelectVertex={handleMagnetSelectVertex}
                     onEmptyShortcut={handleEmptySpaceShortcut}
@@ -1926,7 +1983,7 @@ const App: React.FC = () => {
                     hoveredEdge={hoveredEdge} setHoveredEdge={setHoveredEdge}
                     backgroundTheme={themes.view3d}
                     customBackgroundColor={customThemeColors.view3d}
-                    faceColor={previewRootId ? groupColors?.get(previewRootId) : undefined}
+                    faceColors={groupColors}
                     fitRequest={fitRequest}
                   />
               </div>
@@ -2019,16 +2076,14 @@ const App: React.FC = () => {
 
       {showCalculator && (
         <CalculatorPopup 
-           initialValue={displayFoldAngle}
+           initialExpression={getAngleExpression(displayedConnection)}
+           isAngle
            uiTheme={themes.ui}
            onClose={() => setShowCalculator(false)}
-           onApply={(val) => { 
+           onApply={(val, exact) => { 
              if (selectedConnIds.size === 0) return;
-             const newConns = net.connections.map(c => 
-               selectedConnIds.has(c.id) ? { ...c, foldAngle: val } : c
-             );
              // Directly push history with new state to avoid race condition with state updates
-             pushHistory({ ...net, connections: newConns });
+             pushHistory(withFoldAngle(val, exact));
            }}
         />
       )}
@@ -2063,6 +2118,7 @@ const App: React.FC = () => {
           onClose={() => setShowExportMeshModal(false)}
           onExportVertices={exportMeshVerticesCsv}
           onExportIndices={exportMeshIndicesCsv}
+          onExportExact={exportExactMesh}
         />
       )}
 

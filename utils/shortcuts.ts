@@ -51,7 +51,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   print: { key: 'p', ctrlOrMeta: true },
   rotateTool: { key: 'r' },
   linkTool: { key: 'l' },
-  linkNetsTool: { key: 'l', ctrlOrMeta: true, shift: true },
+  linkNetsTool: { key: 'l', shift: true },
   magnetTool: { key: 'm' },
   magnetVertexTool: { key: 'm', shift: true },
   magnetEdgeTool: { key: 'm', ctrlOrMeta: true },
@@ -90,6 +90,16 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   netGroupsView: 'Color Linked Nets',
   toggle3D: 'Toggle 3D View'
 };
+
+/** Every action of the list above, in the order of the Settings menu. */
+export const SHORTCUT_ACTIONS = Object.keys(SHORTCUT_LABELS) as ShortcutAction[];
+
+/** Keys that always do the same thing. */
+export const FIXED_SHORTCUTS: [string, string][] = [
+  ['Triangle, Square, ... 9-gon', '3 - 9'],
+  ['Rotate Tool: Turn Net', '← / →'],
+  ['Magnet Tool: Confirm Selection', 'Enter']
+];
 
 const MODIFIER_KEYS = new Set(['Control', 'Meta', 'Alt', 'Shift']);
 

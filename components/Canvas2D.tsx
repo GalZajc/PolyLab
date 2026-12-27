@@ -22,7 +22,9 @@ interface Canvas2DProps {
   onRotateFaces: (ids: string[], angle: number, commit?: boolean) => void;
   
   activeTool: ToolName;
-  onLinkEdges: (faceA: string, edgeA: number, faceB: string, edgeB: number) => void;
+  /** The edge picked first with a link tool, in this view or in 3D. */
+  linkSource: { faceId: string; edgeIndex: number } | null;
+  onPickLinkEdge: (edge: { faceId: string; edgeIndex: number } | null) => void;
   onFlipSelection: (ids: Set<string>) => void;
   onBucketPickFace?: (faceId: string) => void;
   onMagnetSelect?: (faceId: string, edgeIdx: number) => void;
@@ -111,7 +113,7 @@ const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: 
 export const Canvas2D: React.FC<Canvas2DProps> = ({ 
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
-  activeTool, onLinkEdges, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, selectedMagnetEdges, selectedMagnetVertices,
+  activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, selectedMagnetEdges, selectedMagnetVertices,
   magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest
@@ -136,15 +138,6 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   // Lasso State
   const [lassoPath, setLassoPath] = useState<Point2D[]>([]);
   
-  // State for Link Tool
-  const [linkSource, setLinkSource] = useState<{ faceId: string, edgeIndex: number } | null>(null);
-
-  useEffect(() => {
-    if (activeTool !== 'link' && activeTool !== 'linkNets') {
-      setLinkSource(null);
-    }
-  }, [activeTool]);
-
   useEffect(() => {
     if (!fitRequest || !svgRef.current) return;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -405,20 +398,12 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     // --- Link Tool ---
     if (activeTool === 'link' || activeTool === 'linkNets') {
        if (e.button === 0 && hoveredEdge) {
-          if (!linkSource) {
-             setLinkSource(hoveredEdge);
-          } else {
-             if (linkSource.faceId !== hoveredEdge.faceId) {
-                onLinkEdges(linkSource.faceId, linkSource.edgeIndex, hoveredEdge.faceId, hoveredEdge.edgeIndex);
-             }
-             setLinkSource(null);
-          }
+          onPickLinkEdge(hoveredEdge);
        } else if (e.button === 2) {
-          setLinkSource(null);
+          onPickLinkEdge(null);
        } else if (e.button === 0) {
           const clickedFaceId = getClickedFaceId(worldPos);
           if (clickedFaceId && backgroundClickExitsTool) {
-            setLinkSource(null);
             onRequestSelectTool?.();
             handleSelectMouseDown(worldPos, isMulti);
           }

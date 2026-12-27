@@ -4,7 +4,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { PolyNet, PlacedFace, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from '../types';
-import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
+import { compute3DLayout, computeAll3DLayouts, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 
 // Fix for missing Intrinsic elements in JSX (Three.js + HTML)
@@ -43,6 +43,9 @@ interface Viewer3DProps {
   magnetMode?: MagnetMode;
   magnetEdgeTargetsConfirmed?: boolean;
   onMagnetSelect?: (faceId: string, edgeIdx: number) => void;
+  /** The edge picked first with a link tool, in this view or in 2D. */
+  linkSource?: { faceId: string; edgeIndex: number } | null;
+  onPickLinkEdge?: (edge: { faceId: string; edgeIndex: number }) => void;
   onMagnetSelectVertex?: (faceId: string, vertexIdx: number) => void;
   onEmptyShortcut?: (shortcut: ShortcutDefinition) => void;
   onRequestPivotFace?: (faceId: string) => void;
@@ -58,13 +61,17 @@ interface Viewer3DProps {
   setHoveredEdge?: (edge: { faceId: string, edgeIndex: number } | null) => void;
   backgroundTheme?: 'light' | 'dark' | 'custom';
   customBackgroundColor?: string;
-  /** One color for all faces, while the groups of linked nets are shown. */
-  faceColor?: string;
+  /** Colors by face, while the groups of linked nets are shown. */
+  faceColors?: Map<string, string> | null;
+  /** The net holds every body, not only the one of the root, so that the edges of all of them can be picked. */
+  showsAllNets?: boolean;
   /** Moves the camera back until the whole body is visible, once per nonce. */
   fitRequest?: { nonce: number } | null;
 }
 
 const FIELD_OF_VIEW = 45;
+const EDGE_MARK_RADIUS = 1.5; // the marks of all tools, where an ordinary edge is 60 long
+const EDGE_PICK_RADIUS = 3;
 
 function normalizeFaceColor(color: string): { color: string; opacity: number; transparent: boolean; depthWrite: boolean } {
   if (typeof document === 'undefined') {
@@ -222,7 +229,7 @@ const EdgeMesh = React.memo<{
       else finalColor = "black";
   }
   
-  // An invisible material is not drawn, but its edge can still be picked.
+  // The thicker tube is never drawn and only makes the edge easy to pick.
   const isVisible = isSelected || isHovered || !!color;
 
   return (
@@ -269,8 +276,14 @@ const EdgeMesh = React.memo<{
             onHover(null); 
         }) : undefined}
     >
-       <tubeGeometry args={[curve, 1, 3, 8, false]} />
-       <meshBasicMaterial visible={isVisible} color={finalColor} transparent opacity={0.8} depthWrite={false} depthTest={false} />
+       <tubeGeometry args={[curve, 1, EDGE_PICK_RADIUS, 8, false]} />
+       <meshBasicMaterial visible={false} />
+       {isVisible && (
+         <mesh renderOrder={4} raycast={() => null}>
+           <tubeGeometry args={[curve, 1, EDGE_MARK_RADIUS, 12, false]} />
+           <meshBasicMaterial color={finalColor} transparent opacity={0.8} depthWrite={false} depthTest={false} />
+         </mesh>
+       )}
     </mesh>
   );
 });
@@ -447,10 +460,10 @@ const PlanViewCamera: React.FC<{
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection,
-  activeTool, selectedMagnetEdges, selectedMagnetVertices, magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
+  activeTool, selectedMagnetEdges, selectedMagnetVertices, magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
-  backgroundTheme = 'dark', customBackgroundColor, faceColor, fitRequest
+  backgroundTheme = 'dark', customBackgroundColor, faceColors, showsAllNets = false, fitRequest
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
@@ -462,7 +475,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   const [isPanning, setIsPanning] = React.useState(false);
   const [hoveredMagnetVertex, setHoveredMagnetVertex] = React.useState<{ faceId: string; vertexIndex: number } | null>(null);
   const [hoveredMagnetGuideIndex, setHoveredMagnetGuideIndex] = React.useState<number | null>(null);
-  const layout = useMemo(() => compute3DLayout(net, rootId), [net, rootId]);
+  const layout = useMemo(() => showsAllNets && rootId ? computeAll3DLayouts(net, rootId) : compute3DLayout(net, rootId), [net, rootId, showsAllNets]);
+  const isLinking = activeTool === 'link' || activeTool === 'linkNets';
   const isEmpty = layout.items.length === 0;
   useEffect(() => {
     if (isEmpty) hasOrbitedRef.current = false; // a new net starts in plan view again
@@ -527,9 +541,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     }
   }, [faceCenters, pivotRequest, rootId]);
 
-  useEffect(() => {
-    const controls = controlsRef.current;
-    if (!fitRequest || !controls) return;
+  // The camera distance from which everything around the pivot is visible.
+  const getFitDistance = (controls: any) => {
     const target = controls.target as THREE.Vector3;
     let radius = 0;
     layout.items.forEach(item => item.face?.def.vertices.forEach(vertex => {
@@ -537,11 +550,32 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       radius = Math.max(radius, Math.hypot(x - target.x, y - target.y, z - target.z));
     }));
     const aspect = Math.min(1, controls.object.aspect || 1);
-    const distance = 1.05 * radius / Math.sin(Math.atan(aspect * Math.tan(FIELD_OF_VIEW * Math.PI / 360)));
+    return 1.05 * radius / Math.sin(Math.atan(aspect * Math.tan(FIELD_OF_VIEW * Math.PI / 360)));
+  };
+  const setCameraDistance = (controls: any, distance: number) => {
+    const target = controls.target as THREE.Vector3;
     const offset = (controls.object.position as THREE.Vector3).clone().sub(target);
     controls.object.position.copy(target).addScaledVector(offset.normalize(), distance);
     controls.update?.();
+  };
+
+  useEffect(() => {
+    if (fitRequest && controlsRef.current) setCameraDistance(controlsRef.current, getFitDistance(controlsRef.current));
   }, [fitRequest?.nonce]);
+
+  // While all nets are shown, the camera steps back to see them, and returns if it was not zoomed in between.
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!showsAllNets || !controls) return;
+    const getDistance = () => (controls.object.position as THREE.Vector3).distanceTo(controls.target);
+    const before = getDistance();
+    const away = getFitDistance(controls);
+    if (away <= before) return;
+    setCameraDistance(controls, away);
+    return () => {
+      if (Math.abs(getDistance() - away) < away * 1e-3) setCameraDistance(controls, before);
+    };
+  }, [showsAllNets]);
   const patchedControlsRef = useRef<any>(null);
   const restoreControlsRef = useRef<(() => void) | null>(null);
 
@@ -727,6 +761,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   }, [net, layout]);
 
   const isEdgeSelected = (id: string, faceId: string, edgeIdx: number, isConn: boolean) => {
+      if (isLinking) return linkSource?.faceId === faceId && linkSource.edgeIndex === edgeIdx;
       if (activeTool === 'magnet' && selectedMagnetEdges) {
           // Magnet edge IDs are faceId:edgeIdx
           // If this is a shared edge (isConn=true), 'id' is the connId.
@@ -814,6 +849,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       event.stopPropagation();
       if (activeTool === 'magnet' && onMagnetSelect) {
         onMagnetSelect(faceId, edgeIndex);
+      } else if (isLinking) {
+        onPickLinkEdge?.({ faceId, edgeIndex });
       } else if (activeTool === 'select' && connId) {
         onSelectConnection(connId, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
       }
@@ -886,7 +923,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                  <FaceMesh 
                    key={item.face.id} 
                    face={item.face} 
-                    color={faceColor ?? item.face.def.color}
+                    color={faceColors?.get(item.face.id) ?? item.face.def.color}
                     worldMatrix={item.matrix} 
                     isSelected={selectedFaceIds.has(item.face.id)}
                    isDimmed={isPanning}
@@ -910,7 +947,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 interactive={!showMagnetVertices}
                 onHover={handlers.hoverEdge}
                 onClick={handlers.clickEdge}
-                selectedColor={activeTool === 'magnet' ? '#0ea5e9' : '#dc2626'}
+                selectedColor={activeTool === 'magnet' ? '#0ea5e9' : isLinking ? '#9333ea' : '#dc2626'}
               />
             ))}
             {showMagnetVertices && magnetVertexEntries.map(vertex => (

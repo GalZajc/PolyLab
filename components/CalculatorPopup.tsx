@@ -1,78 +1,47 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, Calculator } from 'lucide-react';
+import { acceptResult, evaluateExact } from '../utils/expression';
 
 interface CalculatorProps {
-  initialValue: number;
+  initialExpression: string;
+  /** Angles are applied in degrees. */
+  isAngle: boolean;
   uiTheme: 'light' | 'dark';
   onClose: () => void;
-  onApply: (value: number) => void;
+  /** exact is the expression for Mathematica, null when only digits are known. */
+  onApply: (value: number, exact: string | null, text: string) => void;
 }
 
-export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialValue, uiTheme, onClose, onApply }) => {
-  const [expression, setExpression] = useState(initialValue.toString());
+export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, isAngle, uiTheme, onClose, onApply }) => {
+  const [expression, setExpression] = useState(initialExpression);
   const [mode, setMode] = useState<'DEG' | 'RAD'>('DEG');
-  const [preview, setPreview] = useState<number | string>('');
+  const [notebook, setNotebook] = useState<string | null>(null); // what is happening in Mathematica
   const inputRef = useRef<HTMLInputElement>(null);
+  const result = evaluateExact(expression, mode === 'DEG');
 
   useEffect(() => {
     inputRef.current?.focus();
-    // Perform initial evaluation
-    evaluate(initialValue.toString(), 'DEG');
+    // Mathematica reports every save of the notebook.
+    const stopListening = window.polylab.onExpression(({ text, value, error }) => {
+      if (error || text === undefined || value === undefined) {
+        setNotebook(error || 'Mathematica gave no number.');
+        return;
+      }
+      setNotebook(null);
+      setExpression(acceptResult(text, value, isAngle));
+      inputRef.current?.focus();
+    });
+    return () => {
+      stopListening();
+      void window.polylab.closeExpressionNotebook();
+    };
   }, []);
 
-  const evaluate = (expr: string, currentMode: 'DEG' | 'RAD'): number | string => {
-    try {
-      if (!expr.trim()) {
-        setPreview('');
-        return '';
-      }
-
-      // Pre-processing: Replace symbols for JS compatibility
-      let sanitized = expr.replace(/\^/g, '**');
-      sanitized = sanitized.replace(/√/g, 'sqrt');
-      
-      // Create a safe evaluation context with math functions
-      const context = {
-        sin: (x: number) => Math.sin(currentMode === 'DEG' ? x * Math.PI / 180 : x),
-        cos: (x: number) => Math.cos(currentMode === 'DEG' ? x * Math.PI / 180 : x),
-        tan: (x: number) => Math.tan(currentMode === 'DEG' ? x * Math.PI / 180 : x),
-        asin: (x: number) => { const r = Math.asin(x); return currentMode === 'DEG' ? r * 180 / Math.PI : r; },
-        acos: (x: number) => { const r = Math.acos(x); return currentMode === 'DEG' ? r * 180 / Math.PI : r; },
-        atan: (x: number) => { const r = Math.atan(x); return currentMode === 'DEG' ? r * 180 / Math.PI : r; },
-        sqrt: Math.sqrt,
-        pi: Math.PI,
-        PI: Math.PI,
-        e: Math.E,
-        E: Math.E,
-        abs: Math.abs,
-        log: Math.log,
-        ln: Math.log
-      };
-
-      const keys = Object.keys(context);
-      const values = Object.values(context);
-      
-      // Use Function constructor to evaluate within context
-      const fn = new Function(...keys, `return ${sanitized};`);
-      const res = fn(...values);
-
-      if (typeof res === 'number' && !isNaN(res) && isFinite(res)) {
-        setPreview(res);
-        return res;
-      } else {
-        setPreview('Error');
-        return 'Error';
-      }
-    } catch (e) {
-      setPreview('...');
-      return '...';
-    }
-  };
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setExpression(e.target.value);
-    evaluate(e.target.value, mode);
+  const openNotebook = async () => {
+    setNotebook('Opening Mathematica ...');
+    const problem = await window.polylab.openExpressionNotebook();
+    setNotebook(problem || 'Type it in Mathematica, then press Ctrl+S.');
   };
 
   const handleInsert = (token: string, cursorOffset: number = 0) => {
@@ -82,7 +51,6 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialValue, uiThe
         const end = input.selectionEnd || 0;
         const newExpr = expression.substring(0, start) + token + expression.substring(end);
         setExpression(newExpr);
-        evaluate(newExpr, mode);
         
         // Restore focus and move cursor after the inserted token + offset
         setTimeout(() => {
@@ -91,30 +59,20 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialValue, uiThe
             input.setSelectionRange(newCursorPos, newCursorPos);
         }, 0);
     } else {
-        const newExpr = expression + token;
-        setExpression(newExpr);
-        evaluate(newExpr, mode);
+        setExpression(expression + token);
     }
   };
 
-  const handleModeToggle = () => {
-    const newMode = mode === 'DEG' ? 'RAD' : 'DEG';
-    setMode(newMode);
-    evaluate(expression, newMode);
-  };
-
   const handleApply = () => {
-      const result = evaluate(expression, mode);
-      if (typeof result === 'number') {
-          let finalVal = result;
-          // If in RAD mode, assume the user's result is in radians and convert to degrees
-          // because the application always expects degrees for the fold angle.
-          if (mode === 'RAD') {
-            finalVal = result * (180 / Math.PI);
-          }
-          onApply(finalVal);
-          onClose();
-      }
+      if (!result) return;
+      // An angle calculated in radians is converted, because the application always expects degrees.
+      const inRadians = isAngle && mode === 'RAD';
+      onApply(
+        inRadians ? result.value * (180 / Math.PI) : result.value,
+        inRadians && result.exact ? `(${result.exact})/Degree` : result.exact,
+        expression.trim()
+      );
+      onClose();
   };
 
   return (
@@ -135,7 +93,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialValue, uiThe
                 <input 
                     ref={inputRef}
                     value={expression}
-                    onChange={handleChange}
+                    onChange={event => setExpression(event.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleApply()}
                     className="w-full text-lg font-mono bg-gray-50 border border-gray-300 rounded p-2 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-gray-800 placeholder-gray-300 pr-10"
                     placeholder="0"
@@ -143,15 +101,25 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialValue, uiThe
                 />
                 <button 
                     className="absolute right-2 top-2.5 text-[10px] font-bold text-gray-500 hover:text-blue-600 bg-gray-200 hover:bg-blue-100 px-1.5 py-0.5 rounded cursor-pointer transition-colors select-none" 
-                    onClick={handleModeToggle}
+                    onClick={() => setMode(mode === 'DEG' ? 'RAD' : 'DEG')}
                     title="Toggle Degrees/Radians"
                 >
                     {mode}
                 </button>
             </div>
-            <div className="mt-2 text-right h-6 text-gray-500 font-medium text-sm truncate">
-                {typeof preview === 'number' ? `= ${parseFloat(preview.toFixed(8))}` : <span className="text-red-400">{preview}</span>}
+            <div className="mt-2 flex h-6 items-center justify-between gap-3 text-sm font-medium text-gray-500">
+                <button
+                    onClick={openNotebook}
+                    className="menu-hover shrink-0 rounded bg-gray-200 px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-300"
+                    title="Type the expression in a Mathematica notebook and press Ctrl+S there"
+                >
+                    Mathematica
+                </button>
+                <span className="truncate text-right">
+                    {result ? `= ${parseFloat(result.value.toFixed(8))}` : expression.trim() && <span className="text-red-400">...</span>}
+                </span>
             </div>
+            {notebook && <div className="mt-1 text-xs text-gray-500">{notebook}</div>}
         </div>
 
         {/* Keypad */}

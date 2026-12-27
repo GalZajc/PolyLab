@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { registerWolfram } from './wolfram.mjs';
 
 // --- Parameters ---
 const APP_ID = 'GalZajc.PolyLab';
@@ -122,6 +123,8 @@ ipcMain.handle('print-svg', async (event, { svg, widthMm, heightMm }) => {
     if (!printWindow.isDestroyed()) printWindow.destroy();
   }
 });
+
+registerWolfram({ rootDir, dataDir });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

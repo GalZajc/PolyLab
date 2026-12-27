@@ -6,7 +6,9 @@ import {
   SHORTCUT_LABELS,
   formatShortcut,
   shortcutFromKeyboardEvent,
-  shortcutFromMouseEvent
+  shortcutFromMouseEvent,
+  FIXED_SHORTCUTS,
+  SHORTCUT_ACTIONS
 } from '../utils/shortcuts';
 import { ColorPickerPopup } from './ColorPickerPopup';
 
@@ -39,30 +41,6 @@ interface SettingsPopupProps {
   onOtherSettingChange: (key: 'showMagnetGuides' | 'backgroundClickExitsTool' | 'hideRegularPolygonButtons', value: boolean) => void;
   onClose: () => void;
 }
-
-const shortcutActions: ShortcutAction[] = [
-  'cancel',
-  'undo',
-  'redo',
-  'copy',
-  'cut',
-  'deleteSelection',
-  'open',
-  'save',
-  'saveAs',
-  'exportMesh',
-  'print',
-  'toggle3D',
-  'rotateTool',
-  'linkTool',
-  'lassoTool',
-  'bucketTool',
-  'reflectTool',
-  'magnetTool',
-  'magnetVertexTool',
-  'magnetEdgeTool',
-  'reverseLastMagnet'
-];
 
 export const SettingsPopup: React.FC<SettingsPopupProps> = ({
   uiTheme,
@@ -183,7 +161,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                   {shortcutError}
                 </div>
               )}
-              {shortcutActions.map(action => (
+              {SHORTCUT_ACTIONS.map(action => (
                 <div key={action} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
                   <span className="text-sm text-gray-700">{SHORTCUT_LABELS[action]}</span>
                   <button
@@ -197,6 +175,12 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                   >
                     {listeningAction === action ? 'Press / Click...' : formatShortcut(shortcuts[action])}
                   </button>
+                </div>
+              ))}
+              {FIXED_SHORTCUTS.map(([label, keys]) => (
+                <div key={label} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                  <span className="text-sm text-gray-700">{label}</span>
+                  <span className="whitespace-nowrap px-3 py-1.5 text-xs font-medium text-gray-500">{keys}</span>
                 </div>
               ))}
             </div>

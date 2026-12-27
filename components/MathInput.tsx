@@ -1,9 +1,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { evaluateExact } from '../utils/expression';
 
 interface MathInputProps {
   value: number;
-  onChange: (value: number) => void;
+  /** exact is the typed expression for Mathematica, null for a number copied with many digits. */
+  onChange: (value: number, exact: string | null) => void;
   onCommit: () => void;
   className?: string;
 }
@@ -11,40 +13,6 @@ interface MathInputProps {
 const formatNumber = (value: number) => {
   if (!Number.isFinite(value)) return '';
   return value.toPrecision(17);
-};
-
-/** The value of a number or an expression such as 1/2 or sqrt(3), or null when it has none. */
-export const evaluateExpression = (expr: string): number | null => {
-  try {
-    let sanitized = expr.toLowerCase().trim();
-    if (!sanitized) return null;
-    
-    // Replace constants
-    sanitized = sanitized.replace(/\bpi\b/g, 'Math.PI');
-    sanitized = sanitized.replace(/\be\b/g, 'Math.E');
-    
-    // Replace functions
-    const funcs = ['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'abs', 'pow', 'log', 'exp', 'floor', 'ceil', 'round'];
-    funcs.forEach(f => {
-        sanitized = sanitized.replace(new RegExp(`\\b${f}\\b`, 'g'), `Math.${f}`);
-    });
-    
-    // Allow math operators, parens, and numbers
-    if (/[^0-9\.\+\-\*\/\(\)\s\^Math\._\,]/.test(sanitized)) return null;
-
-    // Handle caret for power
-    sanitized = sanitized.replace(/\^/g, '**');
-
-    const fn = new Function(`return ${sanitized};`);
-    const result = fn();
-    
-    if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
-      return result;
-    }
-    return null;
-  } catch (e) {
-    return null;
-  }
 };
 
 export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit, className }) => {
@@ -62,12 +30,12 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit,
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setStrVal(val);
-    const res = evaluateExpression(val);
+    const res = evaluateExact(val);
     
     // If valid, update parent immediately for live feedback
     if (res !== null) {
         setError(false);
-        onChange(res); 
+        onChange(res.value, res.exact); 
     } else {
         // If invalid (typing...), just set error state but don't update parent value yet
         setError(true);
@@ -83,10 +51,10 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit,
   };
 
   const handleBlur = () => {
-    const res = evaluateExpression(strVal);
+    const res = evaluateExact(strVal);
     if (res !== null) {
         setError(false);
-        setStrVal(formatNumber(res));
+        setStrVal(formatNumber(res.value));
         onCommit();
     } else {
         // Revert to last valid value

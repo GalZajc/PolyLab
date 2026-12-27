@@ -956,6 +956,26 @@ export function compute3DLayout(net: PolyNet, rootId?: string): { items: { face:
   return { items: result, matrices: worldMatrices };
 }
 
+/** The body of the root and all other bodies around it, each folded where its net lies in 2D. */
+export function computeAll3DLayouts(net: PolyNet, rootId: string): ReturnType<typeof compute3DLayout> {
+  const layout = compute3DLayout(net, rootId);
+  const root = net.faces[rootId];
+  if (!root || layout.items.length === Object.keys(net.faces).length) return layout;
+  const toRoot = invert2DIn3D(from2DTo3D(root.transform.x, root.transform.y, root.transform.rotation));
+  getAllComponents(net, getConnectedComponent).forEach(component => {
+    if (component.has(rootId)) return;
+    const [firstId] = component;
+    const { x, y, rotation } = net.faces[firstId].transform;
+    const place = matMul4(toRoot, from2DTo3D(x, y, rotation));
+    compute3DLayout(net, firstId).items.forEach(({ face, matrix }) => {
+      const placed = matMul4(place, matrix);
+      layout.items.push({ face, matrix: placed });
+      layout.matrices[face.id] = placed;
+    });
+  });
+  return layout;
+}
+
 // ---------------- Solver ----------------
 
 export function solveSphericalIntersection(

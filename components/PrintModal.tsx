@@ -6,13 +6,6 @@ import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeR
 import type { PackPiece, PackResult } from '../utils/packing';
 import { startPacking } from '../utils/unfoldSearch';
 
-declare global {
-  interface Window {
-    // Provided by electron/preload.cjs
-    polylab: { printSvg: (job: { svg: string; widthMm: number; heightMm: number }) => Promise<{ success: boolean; reason: string }> };
-  }
-}
-
 interface PrintModalProps {
   net: PolyNet;
   selectedFaceIds: Set<string>;

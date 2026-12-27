@@ -12,7 +12,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - Preview advanced magnet constructions with circle/intersection guides in 3D.
 - Customize shortcuts, dark/light themes, and several UI behaviors in Settings.
 - Print selected faces or whole nets with paper layout tools, glue tabs, fit/optimize actions, and SVG export.
-- Export folded or selected geometry as JSON or as mesh CSV files for vertices and indices.
+- Export folded or selected geometry as JSON, as mesh CSV files for vertices and indices, or as an MX file for Mathematica with exact coordinates.
 
 ## Views And Editing
 
@@ -27,7 +27,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - `Esc`: return to normal selection / cancel current tool.
 - `R`: rotate selected face component.
 - `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well.
-- `Ctrl+Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge.
+- `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D, which shows all nets while a link tool is active.
 - `Alt+L`: show every group of linked nets in its own color.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
@@ -46,10 +46,21 @@ All shortcuts are remappable in the Settings menu.
 - `Ctrl+I`: import a mesh (STL, OBJ, OFF, PLY, 3MF, AMF, GLB/GLTF, DAE, FBX, 3DS, WRL, VTK/VTP, or the two CSV files from Export Mesh).
 - `Ctrl+S`: save to the current JSON file.
 - `Ctrl+Shift+S`: save as a new JSON file.
-- `Ctrl+E`: export mesh CSV data.
+- `Ctrl+E`: export the mesh as CSV or exact MX.
 - `Ctrl+P`: open the print/export dialog.
 
 Files can also be dropped anywhere on the window.
+
+## Exact Coordinates
+
+**Exact MX** in the export dialog needs Mathematica, which runs hidden and only during the export. The file holds vertices and polygons, read with `{v, f} = Import["poly_net_3d.mx"]`.
+
+- Predefined polygons are exact by themselves. Fold angles that close corners, such as those from the magnet tools, are worked out exactly.
+- Number fields accept fractions, roots and Mathematica expressions, such as `1/2`, `sqrt(3)` or `ArcCos[1/3]/Degree`.
+- **Mathematica** in the calculator opens a new notebook in `user-data/expressions`. Every `Ctrl+S` there sends the value of the last expression to PolyLab.
+- What has no exact form, such as an angle set by the slider, is written to 30 digits, and the dialog says how many vertices are affected.
+
+The calculation is in `mathematica/ExactNet.wl`, with its parameters at the top.
 
 ## Importing And Rearranging Nets
 
