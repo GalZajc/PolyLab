@@ -33,9 +33,10 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - `Ctrl+R`: reflect selection.
 - `B`: bucket fill selected target face.
 - `Ctrl+L`: lasso selection.
-- `M`: regular magnet.
+- `M`: regular magnet. It keeps the folds that are already made: it turns a single hinge if that is enough, and flat hinges before folded ones.
 - `Shift+M`: magnet by two hinges and two vertices.
 - `Ctrl+M`: magnet by two hinges and two target edges.
+- With either of them, press `Enter` after the first hinge to turn only that one. All other folds stay as they are.
 - Double left click by default: reverse the last magnet fold.
 
 All shortcuts are remappable in the Settings menu.

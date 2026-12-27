@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { PolyNet, PlacedFace, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from '../types';
+import { PolyNet, PlacedFace, MagnetEdge, MagnetVertex, ToolName } from '../types';
 import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 
@@ -40,8 +40,8 @@ interface Viewer3DProps {
   activeTool: ToolName;
   selectedMagnetEdges?: MagnetEdge[];
   selectedMagnetVertices?: MagnetVertex[];
-  magnetMode?: MagnetMode;
-  magnetEdgeTargetsConfirmed?: boolean;
+  /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
+  picksMagnetVertices?: boolean;
   onMagnetSelect?: (faceId: string, edgeIdx: number) => void;
   /** The edge picked first with a link tool, in this view or in 2D. */
   linkSource?: { faceId: string; edgeIndex: number } | null;
@@ -458,7 +458,7 @@ const PlanViewCamera: React.FC<{
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection,
-  activeTool, selectedMagnetEdges, selectedMagnetVertices, magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
+  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest
@@ -766,7 +766,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   };
 
   const isEdgeHovered = (faceId: string, edgeIdx: number, isConn: boolean) => {
-      if (showMagnetVertices || hoveredMagnetVertex) return false;
+      if (picksMagnetVertices || hoveredMagnetVertex) return false;
       // Hover logic matches by faceId/edgeIdx. 
       // If it's a shared edge, hover on *either* side should highlight it.
       if (!hoveredEdge) return false;
@@ -781,9 +781,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       return hoveredEdge.faceId === faceId && hoveredEdge.edgeIndex === edgeIdx;
   };
 
-  const showMagnetVertices = activeTool === 'magnet' && magnetMode === 'vertex' && selectedMagnetEdges && selectedMagnetEdges.length === 2;
   const magnetVertexEntries = useMemo(() => {
-    if (!showMagnetVertices) return [];
+    if (!picksMagnetVertices) return [];
     return layout.items.flatMap(item => {
       if (!item.face) return [];
       return item.face.def.vertices.map((_, vertexIndex) => {
@@ -803,7 +802,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       const secondPriority = secondVertex.isSelected ? 2 : secondVertex.isHovered ? 1 : 0;
       return firstPriority - secondPriority;
     });
-  }, [hoveredMagnetVertex, layout.items, selectedMagnetVertices, showMagnetVertices]);
+  }, [hoveredMagnetVertex, layout.items, selectedMagnetVertices, picksMagnetVertices]);
   const backgroundColor = backgroundTheme === 'custom'
     ? (customBackgroundColor || '#000000')
     : backgroundTheme === 'dark'
@@ -811,10 +810,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       : '#e5e7eb';
 
   useEffect(() => {
-    if (!showMagnetVertices) {
+    if (!picksMagnetVertices) {
       setHoveredMagnetVertex(null);
     }
-  }, [showMagnetVertices]);
+  }, [picksMagnetVertices]);
 
   useEffect(() => {
     if (activeTool !== 'magnet') {
@@ -827,10 +826,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     selectFace: onSelectFace,
     pivotFace: (faceId: string) => onRequestPivotFace?.(faceId),
     hoverEdge: (edge: { faceId: string; edgeIndex: number } | null) => {
-      if (!showMagnetVertices) setHoveredEdge?.(edge);
+      if (!picksMagnetVertices) setHoveredEdge?.(edge);
     },
     clickEdge: (faceId: string, edgeIndex: number, connId: string | undefined, event: any) => {
-      if (showMagnetVertices) return;
+      if (picksMagnetVertices) return;
       event.stopPropagation();
       if (activeTool === 'magnet' && onMagnetSelect) {
         onMagnetSelect(faceId, edgeIndex);
@@ -929,13 +928,13 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 connId={e.connId}
                 isSelected={isEdgeSelected(e.id, e.faceId, e.edgeIdx, e.isConnection)}
                 isHovered={isEdgeHovered(e.faceId, e.edgeIdx, e.isConnection)}
-                interactive={!showMagnetVertices}
+                interactive={!picksMagnetVertices}
                 onHover={handlers.hoverEdge}
                 onClick={handlers.clickEdge}
                 selectedColor={activeTool === 'magnet' ? '#0ea5e9' : isLinking ? '#9333ea' : '#dc2626'}
               />
             ))}
-            {showMagnetVertices && magnetVertexEntries.map(vertex => (
+            {picksMagnetVertices && magnetVertexEntries.map(vertex => (
               <VertexMesh
                 key={vertex.key}
                 position={vertex.position}

@@ -14,7 +14,7 @@ import { UnfoldDialog } from './components/UnfoldDialog';
 import { 
   vecAdd, getConnectedComponent, getPlanarComponent, getAllComponents, getConnectionForFaceEdge, getAlignTransform, mirrorLinkedNets, 
   compute3DLayout, parseCustomShape, solveMagnetFold, solveMagnetFoldByHingesAndVertices, solveMagnetFoldByHingesAndEdges, edgesHaveMatchingLength, areFaceDefinitionsEquivalent,
-  getRegularMagnetGuidePreview, getVertexMagnetGuidePreview, getEdgeMagnetGuidePreview, MagnetGuidePreview3D
+  getRegularMagnetGuidePreview, getVertexMagnetGuidePreview, getEdgeMagnetGuidePreview, getSingleHingeMagnetGuidePreview, MagnetGuidePreview3D
 } from './utils/math';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, ShortcutAction, ShortcutDefinition, formatShortcut, matchesShortcut, shortcutToId } from './utils/shortcuts';
 import { buildMeshExportData } from './utils/meshExport';
@@ -52,7 +52,7 @@ type OtherSettings = {
 
 interface MagnetSolveRequest {
   mode: MagnetMode;
-  hingeEdges: [MagnetEdge, MagnetEdge];
+  hingeEdges: MagnetEdge[]; // two, or one that turns alone
   targetVertices?: [MagnetVertex, MagnetVertex];
   targetEdges?: [MagnetEdge, MagnetEdge];
 }
@@ -294,7 +294,7 @@ const App: React.FC = () => {
   const [selectedMagnetVertices, setSelectedMagnetVertices] = useState<MagnetVertex[]>([]);
   const [selectedMagnetTargetEdges, setSelectedMagnetTargetEdges] = useState<MagnetEdge[]>([]);
   const [magnetMode, setMagnetMode] = useState<MagnetMode>(() => storedSettings.magnetMode === 'vertex' || storedSettings.magnetMode === 'edge' ? storedSettings.magnetMode : 'regular');
-  const [magnetEdgeTargetsConfirmed, setMagnetEdgeTargetsConfirmed] = useState(false);
+  const [magnetHingesConfirmed, setMagnetHingesConfirmed] = useState(false); // Enter was pressed after choosing the hinges
   const [lastMagnetAction, setLastMagnetAction] = useState<LastMagnetAction | null>(null);
   
   const [activeShape, setActiveShape] = useState<ShapeType | null>(null);
@@ -352,7 +352,7 @@ const App: React.FC = () => {
     setSelectedMagnetEdges([]);
     setSelectedMagnetVertices([]);
     setSelectedMagnetTargetEdges([]);
-    setMagnetEdgeTargetsConfirmed(false);
+    setMagnetHingesConfirmed(false);
   }, []);
 
   const requestPivotFace = useCallback((faceId: string) => {
@@ -1147,17 +1147,8 @@ const App: React.FC = () => {
       return { request, validationError: null };
     }
 
-    const [hingeA, hingeB] = request.hingeEdges;
-    const connA = candidateNet.connections.find(conn =>
-      (conn.faceAId === hingeA.faceId && conn.edgeAIndex === hingeA.edgeIndex) ||
-      (conn.faceBId === hingeA.faceId && conn.edgeBIndex === hingeA.edgeIndex)
-    );
-    const connB = candidateNet.connections.find(conn =>
-      (conn.faceAId === hingeB.faceId && conn.edgeAIndex === hingeB.edgeIndex) ||
-      (conn.faceBId === hingeB.faceId && conn.edgeBIndex === hingeB.edgeIndex)
-    );
-    if (!connA || !connB) {
-      return { request: null, validationError: 'Select two valid hinge edges before choosing targets.' };
+    if (!request.hingeEdges.every(hinge => getConnectionForFaceEdge(candidateNet, hinge.faceId, hinge.edgeIndex))) {
+      return { request: null, validationError: 'Select valid hinge edges before choosing targets.' };
     }
     return { request, validationError: null };
   }, []);
@@ -1185,6 +1176,7 @@ const App: React.FC = () => {
   }), []);
 
   const solveMagnetRequest = useCallback((baseNet: PolyNet, request: MagnetSolveRequest, rootId?: string) => {
+    if (request.hingeEdges.length === 1) return null; // its preview already holds every solution
     if (request.mode === 'regular') {
       return solveMagnetFold(baseNet, request.hingeEdges[0], request.hingeEdges[1], rootId);
     }
@@ -1198,6 +1190,10 @@ const App: React.FC = () => {
   }, []);
 
   const buildMagnetPreview = useCallback((baseNet: PolyNet, request: MagnetSolveRequest, rootId?: string): MagnetGuidePreview3D | null => {
+    const targets = request.targetVertices || request.targetEdges;
+    if (request.hingeEdges.length === 1 && targets) {
+      return getSingleHingeMagnetGuidePreview(baseNet, request.hingeEdges[0], targets, rootId);
+    }
     if (request.mode === 'regular') {
       return getRegularMagnetGuidePreview(baseNet, request.hingeEdges[0], request.hingeEdges[1], rootId);
     }
@@ -1210,36 +1206,40 @@ const App: React.FC = () => {
     return null;
   }, []);
 
+  // With one hinge, Enter tells that no second one follows.
+  const picksMagnetTargets = magnetMode !== 'regular' && (magnetHingesConfirmed || (magnetMode === 'vertex' && selectedMagnetEdges.length === 2));
+  const picksMagnetVertices = activeTool === 'magnet' && magnetMode === 'vertex' && picksMagnetTargets;
+
   const getCurrentMagnetRequestState = useCallback((): { request: MagnetSolveRequest | null; validationError: string | null } => {
-    if (activeTool !== 'magnet' || selectedMagnetEdges.length !== 2) {
+    if (activeTool !== 'magnet' || !(magnetMode === 'regular' ? selectedMagnetEdges.length === 2 : picksMagnetTargets)) {
       return { request: null, validationError: null };
     }
     let rawRequest: MagnetSolveRequest | null = null;
     if (magnetMode === 'regular') {
       rawRequest = {
         mode: 'regular',
-        hingeEdges: [selectedMagnetEdges[0], selectedMagnetEdges[1]]
+        hingeEdges: selectedMagnetEdges
       };
       return { request: rawRequest, validationError: null };
     }
     if (magnetMode === 'vertex' && selectedMagnetVertices.length === 2) {
       rawRequest = {
         mode: 'vertex',
-        hingeEdges: [selectedMagnetEdges[0], selectedMagnetEdges[1]],
+        hingeEdges: selectedMagnetEdges,
         targetVertices: [selectedMagnetVertices[0], selectedMagnetVertices[1]]
       };
       return normalizeMagnetRequest(net, rawRequest);
     }
-    if (magnetMode === 'edge' && magnetEdgeTargetsConfirmed && selectedMagnetTargetEdges.length === 2) {
+    if (magnetMode === 'edge' && selectedMagnetTargetEdges.length === 2) {
       rawRequest = {
         mode: 'edge',
-        hingeEdges: [selectedMagnetEdges[0], selectedMagnetEdges[1]],
+        hingeEdges: selectedMagnetEdges,
         targetEdges: [selectedMagnetTargetEdges[0], selectedMagnetTargetEdges[1]]
       };
       return normalizeMagnetRequest(net, rawRequest);
     }
     return { request: null, validationError: null };
-  }, [activeTool, magnetEdgeTargetsConfirmed, magnetMode, net, normalizeMagnetRequest, selectedMagnetEdges, selectedMagnetTargetEdges, selectedMagnetVertices]);
+  }, [activeTool, magnetMode, net, normalizeMagnetRequest, picksMagnetTargets, selectedMagnetEdges, selectedMagnetTargetEdges, selectedMagnetVertices]);
 
   const currentMagnetRequestState = useMemo(() => getCurrentMagnetRequestState(), [getCurrentMagnetRequestState]);
 
@@ -1289,7 +1289,9 @@ const App: React.FC = () => {
       alert(
         normalizedRequest.mode === 'regular'
           ? 'Magnet needs two edges that meet at one live 3D vertex, and at least one adjacent connected hinge that can rotate them together.'
-          : normalizedRequestState.validationError || 'That magnet setup has no valid fold for the chosen hinges and targets.'
+          : preview?.error
+            ? `Magnet: ${preview.error}`
+            : normalizedRequestState.validationError || 'That magnet setup has no valid fold for the chosen hinges and targets.'
       );
       return false;
     }
@@ -1337,23 +1339,10 @@ const App: React.FC = () => {
     focus3DNetOnFace(faceId);
     const clickedEdge = { faceId, edgeIndex: edgeIdx };
 
-    if (magnetMode === 'vertex' && selectedMagnetEdges.length === 2) {
-      const existingVertexHingeIndex = selectedMagnetEdges.findIndex(edge => edge.faceId === faceId && edge.edgeIndex === edgeIdx);
-      if (existingVertexHingeIndex >= 0) {
-        const nextHinges = selectedMagnetEdges.filter((_, index) => index !== existingVertexHingeIndex);
-        setSelectedMagnetEdges(nextHinges);
-        setSelectedMagnetVertices([]);
-      }
-      return;
-    }
+    if (picksMagnetVertices) return;
+    if (magnetMode !== 'regular' && !picksMagnetTargets && !isHingeEdge(clickedEdge)) return;
 
-    const selectingHinges = magnetMode !== 'regular' && !(magnetMode === 'edge' && magnetEdgeTargetsConfirmed && selectedMagnetEdges.length === 2);
-
-    if (selectingHinges && !isHingeEdge(clickedEdge)) {
-      return;
-    }
-
-    if (magnetMode === 'edge' && magnetEdgeTargetsConfirmed && selectedMagnetEdges.length === 2) {
+    if (picksMagnetTargets) {
       const existsIdx = selectedMagnetTargetEdges.findIndex(edge => edge.faceId === faceId && edge.edgeIndex === edgeIdx);
       if (existsIdx >= 0) {
         setSelectedMagnetTargetEdges(selectedMagnetTargetEdges.filter((_, index) => index !== existsIdx));
@@ -1365,7 +1354,7 @@ const App: React.FC = () => {
       if (nextTargets.length === 2 && !magnetRequiresEnter) {
         void commitMagnetRequest({
           mode: 'edge',
-          hingeEdges: [selectedMagnetEdges[0], selectedMagnetEdges[1]],
+          hingeEdges: selectedMagnetEdges,
           targetEdges: [nextTargets[0], nextTargets[1]]
         });
       }
@@ -1378,9 +1367,6 @@ const App: React.FC = () => {
       setSelectedMagnetEdges(nextHinges);
       setSelectedMagnetVertices([]);
       setSelectedMagnetTargetEdges([]);
-      if (magnetMode === 'edge' && nextHinges.length < 2) {
-        setMagnetEdgeTargetsConfirmed(false);
-      }
       return;
     }
 
@@ -1388,9 +1374,6 @@ const App: React.FC = () => {
     setSelectedMagnetEdges(nextHinges);
     setSelectedMagnetVertices([]);
     setSelectedMagnetTargetEdges([]);
-    if (magnetMode === 'edge') {
-      setMagnetEdgeTargetsConfirmed(false);
-    }
 
     if (magnetMode === 'regular' && nextHinges.length === 2 && !magnetRequiresEnter) {
       void commitMagnetRequest({
@@ -1398,10 +1381,10 @@ const App: React.FC = () => {
         hingeEdges: [nextHinges[0], nextHinges[1]]
       });
     }
-  }, [commitMagnetRequest, focus3DNetOnFace, isHingeEdge, net, magnetEdgeTargetsConfirmed, magnetMode, magnetRequiresEnter, selectedMagnetEdges, selectedMagnetTargetEdges]);
+  }, [commitMagnetRequest, focus3DNetOnFace, isHingeEdge, net, magnetMode, magnetRequiresEnter, picksMagnetTargets, picksMagnetVertices, selectedMagnetEdges, selectedMagnetTargetEdges]);
 
   const handleMagnetSelectVertex = useCallback((faceId: string, vertexIdx: number) => {
-    if (magnetMode !== 'vertex' || selectedMagnetEdges.length !== 2) return;
+    if (!picksMagnetVertices) return;
     setLastMagnetAction(null);
     focus3DNetOnFace(faceId);
     const clickedVertex = { faceId, vertexIndex: vertexIdx };
@@ -1416,11 +1399,11 @@ const App: React.FC = () => {
     if (nextVertices.length === 2 && !magnetRequiresEnter) {
       void commitMagnetRequest({
         mode: 'vertex',
-        hingeEdges: [selectedMagnetEdges[0], selectedMagnetEdges[1]],
+        hingeEdges: selectedMagnetEdges,
         targetVertices: [nextVertices[0], nextVertices[1]]
       });
     }
-  }, [commitMagnetRequest, focus3DNetOnFace, magnetMode, magnetRequiresEnter, selectedMagnetEdges, selectedMagnetVertices]);
+  }, [commitMagnetRequest, focus3DNetOnFace, magnetRequiresEnter, picksMagnetVertices, selectedMagnetEdges, selectedMagnetVertices]);
 
   const visibleNet = useMemo(() => {
       if (!show3D) return { faces: {}, connections: [] };
@@ -1696,9 +1679,9 @@ const App: React.FC = () => {
         handleToggle3D();
         return;
       }
-      if (activeTool === 'magnet' && magnetMode === 'edge' && selectedMagnetEdges.length === 2 && !magnetEdgeTargetsConfirmed && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (activeTool === 'magnet' && magnetMode !== 'regular' && selectedMagnetEdges.length > 0 && !picksMagnetTargets && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        setMagnetEdgeTargetsConfirmed(true);
+        setMagnetHingesConfirmed(true);
         return;
       }
       if (activeTool === 'magnet' && magnetRequiresEnter && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1767,8 +1750,8 @@ const App: React.FC = () => {
     handleEscapeAction,
     handleReverseLastMagnet,
     historyIndex,
-    magnetEdgeTargetsConfirmed,
     magnetMode,
+    picksMagnetTargets,
     magnetPreviewState,
     currentMagnetRequestState,
     handleToggle3D,
@@ -1812,32 +1795,24 @@ const App: React.FC = () => {
       }
       return `Regular magnet: choose the intersection in 3D (green = selected, red = alternate)${confirmSuffix}`;
     }
-    if (magnetMode === 'vertex') {
-      if (selectedMagnetEdges.length < 2) {
-        return `Magnet hinges + vertices: select 2 hinge edges (${selectedMagnetEdges.length}/2)`;
-      }
-      if (selectedMagnetVertices.length < 2) {
-        return `Magnet hinges + vertices: select 2 vertices to glue (${selectedMagnetVertices.length}/2)`;
-      }
-      if (validationError) {
-        return `Magnet hinges + vertices: ${validationError}`;
-      }
-      return `Magnet hinges + vertices: choose the intersection in 3D (green = selected, red = alternate)${confirmSuffix}`;
+    const [title, targetName, targetCount] = magnetMode === 'vertex'
+      ? ['Magnet hinges + vertices', 'vertices', selectedMagnetVertices.length]
+      : ['Magnet hinges + edges', 'edges', selectedMagnetTargetEdges.length];
+    const isSingleHinge = selectedMagnetEdges.length === 1;
+    if (!picksMagnetTargets) {
+      if (selectedMagnetEdges.length === 0) return `${title}: select 1 or 2 hinge edges`;
+      return isSingleHinge
+        ? `${title}: select the second hinge edge, or press Enter to turn only this one`
+        : `${title}: press Enter to confirm the hinge edges`;
     }
-    if (selectedMagnetEdges.length < 2) {
-      return `Magnet hinges + edges: select 2 hinge edges (${selectedMagnetEdges.length}/2)`;
+    if (targetCount < 2) {
+      return `${title}: select 2 ${targetName} to glue${isSingleHinge ? ', one on each side of the hinge' : ''} (${targetCount}/2)`;
     }
-    if (!magnetEdgeTargetsConfirmed) {
-      return 'Magnet hinges + edges: press Enter to confirm the hinge edges';
-    }
-    if (selectedMagnetTargetEdges.length < 2) {
-      return `Magnet hinges + edges: select 2 edges to glue (${selectedMagnetTargetEdges.length}/2)`;
-    }
-    if (validationError) {
-      return `Magnet hinges + edges: ${validationError}`;
-    }
-    return `Magnet hinges + edges: choose the intersection in 3D (green = selected, red = alternate)${confirmSuffix}`;
-  }, [currentMagnetRequestState.validationError, magnetEdgeTargetsConfirmed, magnetMode, magnetRequiresEnter, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
+    const error = validationError || magnetPreviewState?.preview.error;
+    if (error) return `${title}: ${error}`;
+    if (isSingleHinge && magnetPreviewState?.preview.candidates.length === 1) return `${title}: the hinge turns until they meet.${confirmSuffix}`;
+    return `${title}: choose the intersection in 3D (green = selected, red = alternate)${confirmSuffix}`;
+  }, [currentMagnetRequestState.validationError, magnetMode, magnetPreviewState, magnetRequiresEnter, picksMagnetTargets, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
   const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select') || (selectedFaceIds.size > 0 && activeTool === 'rotate');
 
   return (
@@ -1934,8 +1909,7 @@ const App: React.FC = () => {
               onShowFaceIn3D={focus3DNetOnFace}
               selectedMagnetEdges={displayedMagnetEdges}
               selectedMagnetVertices={selectedMagnetVertices}
-              magnetMode={magnetMode}
-              magnetEdgeTargetsConfirmed={magnetEdgeTargetsConfirmed}
+              picksMagnetVertices={picksMagnetVertices}
               backgroundClickExitsTool={otherSettings.backgroundClickExitsTool}
               onEmptyShortcut={handleEmptySpaceShortcut}
               hoveredFaceId={hoveredFaceId} setHoveredFaceId={setHoveredFaceId}
@@ -1966,8 +1940,7 @@ const App: React.FC = () => {
                     rootId={previewRootId} activeTool={activeTool}
                     selectedMagnetEdges={displayedMagnetEdges}
                     selectedMagnetVertices={selectedMagnetVertices}
-                    magnetMode={magnetMode}
-                    magnetEdgeTargetsConfirmed={magnetEdgeTargetsConfirmed}
+                    picksMagnetVertices={picksMagnetVertices}
                     linkSource={linkSource}
                     onPickLinkEdge={edge => handlePickLinkEdge(edge, true)}
                     onMagnetSelect={handleMagnetSelect}

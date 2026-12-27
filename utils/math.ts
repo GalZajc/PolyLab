@@ -11,6 +11,7 @@ const MAGNET_EDGE_MATCH_EPSILON = 1e-1;
 const MAGNET_PARALLEL_EPSILON = 1e-8;
 const MAGNET_VERIFY_EPSILON = 1e-1;
 const MAGNET_PROBE_ANGLE_DEG = 1;
+const MAGNET_FLAT_ANGLE_EPSILON = 1e-2; // degrees
 const MAGNET_ADVANCED_VERIFY_EPSILON = 1e-8;
 const MAGNET_ADVANCED_ACCEPT_EPSILON = 1e-10;
 
@@ -2740,6 +2741,7 @@ export interface MagnetGuidePreview3D {
   rootId?: string;
   circles: MagnetGuideCircle3D[];
   candidates: MagnetGuideCandidate3D[];
+  error?: string; // why there is no candidate
 }
 
 function getRegularMagnetGuidePreviewForPair(
@@ -2862,9 +2864,12 @@ export function getRegularMagnetGuidePreview(
   net: PolyNet,
   selectionA: MagnetEdge,
   selectionB: MagnetEdge,
-  rootId?: string
+  preferredRootId?: string
 ): MagnetGuidePreview3D | null {
-  const graph = build3DCoincidenceGraph(net, rootId);
+  const rootId = getMagnetComponentRootId(net, preferredRootId, selectionA.faceId);
+  let graph = build3DCoincidenceGraph(net, rootId);
+  const foldKeeping = getFoldKeepingMagnetGuidePreview(net, selectionA, selectionB, graph, rootId);
+  if (foldKeeping?.rootId && foldKeeping.rootId !== rootId) graph = build3DCoincidenceGraph(net, foldKeeping.rootId); // all candidates are shown around one root
   const selectionCandidatesA = expandMagnetSelectionCandidates(graph, selectionA);
   const selectionCandidatesB = expandMagnetSelectionCandidates(graph, selectionB);
 
@@ -2879,7 +2884,11 @@ export function getRegularMagnetGuidePreview(
     }
   }
 
-  return bestPreview;
+  if (!foldKeeping) return bestPreview;
+  const usualCandidates = bestPreview?.candidates || [];
+  const countOpened = (candidate: MagnetGuideCandidate3D) => countOpenedEdges(net, graph, candidate, foldKeeping.rootId!);
+  if (usualCandidates.length > 0 && Math.min(...usualCandidates.map(countOpened)) < countOpened(foldKeeping.candidates[0])) return bestPreview;
+  return { ...foldKeeping, candidates: removeRepeatedCandidates([...foldKeeping.candidates, ...usualCandidates]) };
 }
 
 export function getVertexMagnetGuidePreview(
@@ -2998,6 +3007,208 @@ export function getEdgeMagnetGuidePreview(
     ],
     candidates
   };
+}
+
+interface HingeStep {
+  connection: Connection;
+  parentEdge: FaceEdgeRef; // the edge on the side of the root; what lies behind it turns around it by the fold angle
+}
+
+/** Finds the hinges between the root and a face, the nearest to the root first, or null for a face of another body. */
+function createHingeFinder(net: PolyNet, rootId: string): (faceId: string) => HingeStep[] | null {
+  const { byFace } = getConnectionIndex(net);
+  const steps = new Map<string, HingeStep | null>([[rootId, null]]);
+  for (const [faceId] of steps) {
+    for (const connection of byFace.get(faceId) || []) {
+      const isFaceA = connection.faceAId === faceId;
+      const childId = isFaceA ? connection.faceBId : connection.faceAId;
+      if (steps.has(childId) || !net.faces[childId]) continue;
+      steps.set(childId, { connection, parentEdge: { faceId, edgeIndex: isFaceA ? connection.edgeAIndex : connection.edgeBIndex } });
+    }
+  }
+  return faceId => {
+    if (!steps.has(faceId)) return null;
+    const hinges: HingeStep[] = [];
+    for (let step = steps.get(faceId); step; step = steps.get(step.parentEdge.faceId)) hinges.unshift(step);
+    return hinges;
+  };
+}
+
+function wrapAngleDeg(angle: number): number {
+  return angle - 360 * Math.round(angle / 360);
+}
+
+function describeHingeMotion(net: PolyNet, graph: CoincidenceGraph3D, { parentEdge }: HingeStep, vertices: MagnetVertex[]) {
+  const axis = getEdgePointsFromGraph(net, graph, parentEdge)!;
+  const axisDirection = normalize3(sub3(axis.end, axis.start));
+  return {
+    origin: axis.start,
+    axisDirection,
+    points: vertices.map(vertex => {
+      const point = getVertexPointFromGraph(net, graph, vertex)!;
+      const center = projectPointOntoAxis(axis.start, axisDirection, point);
+      return { point, center, radius: distance3(center, point) };
+    })
+  };
+}
+
+/** Turns a single hinge until the vertices behind it, one or the two of an edge, meet the fixed ones. */
+function solveSingleHinge(net: PolyNet, graph: CoincidenceGraph3D, hinge: HingeStep, moving: MagnetVertex[], fixed: MagnetVertex[]): MagnetGuideCandidate3D[] {
+  const { origin, axisDirection, points } = describeHingeMotion(net, graph, hinge, moving);
+  const lead = points.length > 1 && points[1].radius > points[0].radius ? 1 : 0; // the farther from the axis, the more precise the angle
+  if (points[lead].radius <= MAGNET_VERTEX_EPSILON) return [];
+  const goals = fixed.map(vertex => getVertexPointFromGraph(net, graph, vertex)!);
+  return (goals.length > 1 ? [goals, [goals[1], goals[0]]] : [goals]).flatMap(order => {
+    const angle = signedAngleAroundAxis(origin, points[lead].point, order[lead], axisDirection);
+    if (points.some(({ point }, index) => distance3(rotateAroundAxis(point, origin, axisDirection, angle), order[index]) > MAGNET_VERTEX_EPSILON)) return [];
+    const foldAngle = hinge.connection.foldAngle || 0;
+    return [{
+      updates: [{ connId: hinge.connection.id, delta: wrapAngleDeg(foldAngle + angle) - foldAngle }],
+      points: order.filter((_, index) => points[index].radius > MAGNET_VERTEX_EPSILON)
+    }];
+  });
+}
+
+function getSingleHingeCircles(net: PolyNet, graph: CoincidenceGraph3D, hinge: HingeStep, moving: MagnetVertex[], isValid: boolean): MagnetGuideCircle3D[] {
+  const { axisDirection, points } = describeHingeMotion(net, graph, hinge, moving);
+  return points
+    .filter(({ radius }) => radius > MAGNET_VERTEX_EPSILON)
+    .map(({ point, center, radius }) => ({ center, axisDirection, radius, currentPoint: point, isValid }));
+}
+
+function haveSameResult(first: MagnetGuideCandidate3D, second: MagnetGuideCandidate3D): boolean {
+  const includes = (candidate: MagnetGuideCandidate3D, other: MagnetGuideCandidate3D) => candidate.updates.every(({ connId, delta }) => (
+    Math.abs(wrapAngleDeg(delta - (other.updates.find(update => update.connId === connId)?.delta || 0))) < MAGNET_FLAT_ANGLE_EPSILON
+  ));
+  return includes(first, second) && includes(second, first);
+}
+
+function removeRepeatedCandidates(candidates: MagnetGuideCandidate3D[]): MagnetGuideCandidate3D[] {
+  return candidates.filter((candidate, index) => candidates.findIndex(other => haveSameResult(candidate, other)) === index);
+}
+
+/** The fold of a single hinge that brings two vertices or two edges, one on each of its sides, together. */
+export function getSingleHingeMagnetGuidePreview(
+  net: PolyNet,
+  hinge: MagnetEdge,
+  targets: [MagnetVertex, MagnetVertex] | [MagnetEdge, MagnetEdge],
+  preferredRootId?: string
+): MagnetGuidePreview3D | null {
+  type Target = MagnetVertex | MagnetEdge;
+  const connection = getConnectionForFaceEdge(net, hinge.faceId, hinge.edgeIndex);
+  if (!connection) return null;
+  const rootId = getMagnetComponentRootId(net, preferredRootId, hinge.faceId);
+  const getHinges = createHingeFinder(net, rootId);
+  const fail = (error: string, circles: MagnetGuideCircle3D[] = []) => ({ rootId, circles, candidates: [], error });
+  const isEdge = 'edgeIndex' in targets[0];
+  if (!getHinges(targets[0].faceId) || !getHinges(targets[1].faceId)) return fail('both picks must be on the body of the hinge.');
+
+  // Vertices of different faces can lie at one point, and the click may have taken the one on the wrong side of the hinge.
+  const graph = build3DCoincidenceGraph(net, rootId);
+  const getSameTargets = (target: Target): Target[] => (
+    'edgeIndex' in target
+      ? expandMagnetSelectionCandidates(graph, target)
+      : Object.values(graph.vertexGroupsById).find(({ members }) => (
+        members.some(member => member.faceId === target.faceId && member.vertexIndex === target.vertexIndex)
+      ))?.members || [target]
+  );
+  const solvePair = (pair: Target[]) => {
+    const steps = pair.map(({ faceId }) => getHinges(faceId)!.find(step => step.connection === connection));
+    if (!steps[0] === !steps[1]) return null; // both on the same side
+    const [moving, fixed] = (steps[0] ? pair : [pair[1], pair[0]]).map(target => (
+      'edgeIndex' in target ? edgeToVertexSelections(net, target)! : [target]
+    ));
+    const step = (steps[0] || steps[1])!;
+    const candidates = solveSingleHinge(net, graph, step, moving, fixed);
+    return { candidates, circles: getSingleHingeCircles(net, graph, step, moving, candidates.length > 0) };
+  };
+
+  const direct = solvePair(targets);
+  if (direct && direct.candidates.length > 0) return { rootId, ...direct };
+  const others = getSameTargets(targets[0]).flatMap(first => getSameTargets(targets[1]).flatMap(second => solvePair([first, second]) || []));
+  const solved = others.filter(({ candidates }) => candidates.length > 0);
+  if (solved.length > 0) {
+    return { rootId, circles: solved[0].circles, candidates: removeRepeatedCandidates(solved.flatMap(({ candidates }) => candidates)) };
+  }
+  return direct || others.length > 0
+    ? fail(`these ${isEdge ? 'edges' : 'vertices'} do not meet by turning this hinge alone.`, (direct || others[0]).circles)
+    : fail(`pick one ${isEdge ? 'edge' : 'vertex'} on each side of the hinge.`);
+}
+
+/** How many edges that touch now would come apart. */
+function countOpenedEdges(net: PolyNet, graph: CoincidenceGraph3D, { updates }: MagnetGuideCandidate3D, rootId: string): number {
+  const folded = applyMagnetConnectionDeltas(net, Object.fromEntries(updates.map(({ connId, delta }) => [connId, delta])));
+  const { matrices } = compute3DLayout(folded, rootId);
+  const touch = (first: FaceEdgeRef, second: FaceEdgeRef) => {
+    const [a, b] = [first, second].map(edge => getEdgePointsFromMatrices(net, matrices, edge));
+    if (!a || !b) return true; // an edge of another body, which does not move
+    return Math.min(
+      Math.max(distance3(a.start, b.start), distance3(a.end, b.end)),
+      Math.max(distance3(a.start, b.end), distance3(a.end, b.start))
+    ) <= 2 * MAGNET_VERTEX_EPSILON;
+  };
+  return [...new Set(Object.values(graph.edgeGroupsByRefKey))]
+    .reduce((sum, [first, ...others]) => sum + others.filter(other => !touch(first, other)).length, 0);
+}
+
+/**
+ * Joins two edges without changing the folds that are already made between them: by a single hinge if that is enough,
+ * otherwise by the only two hinges at their common vertex that are still flat. Null if there is no such fold.
+ */
+function getFoldKeepingMagnetGuidePreview(net: PolyNet, selectionA: MagnetEdge, selectionB: MagnetEdge, graph: CoincidenceGraph3D, rootId: string): MagnetGuidePreview3D | null {
+  const getHinges = createHingeFinder(net, rootId);
+  const isFlat = ({ connection }: HingeStep) => Math.abs(connection.foldAngle || 0) < MAGNET_FLAT_ANGLE_EPSILON;
+
+  const singles: { candidate: MagnetGuideCandidate3D; hinge: HingeStep; moving: MagnetVertex[] }[] = [];
+  const pairs: MagnetGuidePreview3D[] = [];
+  for (const edgeA of expandMagnetSelectionCandidates(graph, selectionA)) {
+    for (const edgeB of expandMagnetSelectionCandidates(graph, selectionB)) {
+      const [toA, toB] = [getHinges(edgeA.faceId), getHinges(edgeB.faceId)];
+      if (!toA || !toB) continue;
+      const [onlyA, onlyB] = [toA.filter(step => !toB.includes(step)), toB.filter(step => !toA.includes(step))];
+      const between = [...onlyA, ...onlyB];
+      if (between.every(isFlat)) continue; // no fold to keep
+      const [verticesA, verticesB] = [edgeToVertexSelections(net, edgeA)!, edgeToVertexSelections(net, edgeB)!];
+
+      between.forEach(hinge => {
+        const [moving, fixed] = onlyA.includes(hinge) ? [verticesA, verticesB] : [verticesB, verticesA];
+        const foldAngle = hinge.connection.foldAngle || 0;
+        solveSingleHinge(net, graph, hinge, moving, fixed).forEach(candidate => {
+          const { delta } = candidate.updates[0];
+          if (Math.abs(delta) < MAGNET_FLAT_ANGLE_EPSILON) return; // they already meet
+          if (Math.abs(foldAngle + delta) > 180 - MAGNET_FLAT_ANGLE_EPSILON) return; // one part would lie flat on the other
+          singles.push({ candidate, hinge, moving });
+        });
+      });
+
+      const [infoA, infoB] = [edgeA, edgeB].map(edge => graph.edgeInfoByRefKey[faceEdgeRefKey(edge.faceId, edge.edgeIndex)]);
+      getSharedVertexGroupIds(infoA, infoB).forEach(sharedGroupId => {
+        const flatHinges = between.filter(isFlat).filter(({ parentEdge }) => {
+          const info = graph.edgeInfoByRefKey[faceEdgeRefKey(parentEdge.faceId, parentEdge.edgeIndex)];
+          return info.startGroupId === sharedGroupId || info.endGroupId === sharedGroupId;
+        });
+        if (flatHinges.length !== 2) return;
+        const preview = getVertexMagnetGuidePreview(
+          net, flatHinges[0].parentEdge, flatHinges[1].parentEdge,
+          verticesA[infoA.startGroupId === sharedGroupId ? 1 : 0], verticesB[infoB.startGroupId === sharedGroupId ? 1 : 0], rootId
+        );
+        if (preview && preview.candidates.length > 0) pairs.push(preview);
+      });
+    }
+  }
+
+  const chooseSingles = (options: typeof singles): MagnetGuidePreview3D | null => {
+    if (options.length === 0) return null;
+    const rated = options
+      .map(option => ({ ...option, opened: countOpenedEdges(net, graph, option.candidate, rootId) }))
+      .sort((a, b) => a.opened - b.opened || Math.abs(a.candidate.updates[0].delta) - Math.abs(b.candidate.updates[0].delta));
+    return {
+      rootId,
+      circles: getSingleHingeCircles(net, graph, rated[0].hinge, rated[0].moving, true),
+      candidates: removeRepeatedCandidates(rated.filter(({ opened }) => opened === rated[0].opened).map(({ candidate }) => candidate))
+    };
+  };
+  return chooseSingles(singles.filter(({ hinge }) => isFlat(hinge))) || pairs[0] || chooseSingles(singles);
 }
 
 // ---------------- Common Utils ----------------

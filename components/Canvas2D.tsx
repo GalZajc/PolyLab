@@ -1,6 +1,6 @@
 
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetMode, MagnetVertex, ToolName } from '../types';
+import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetVertex, ToolName } from '../types';
 import { 
   getShapeDefinition, createTransform2D, applyTransform2D, 
   getEdgeWorldPoints, calculateSnap, vecLen, vecSub, getFaceCentroid, isPointInRect, isPointInPolygon,
@@ -35,8 +35,8 @@ interface Canvas2DProps {
   onShowFaceIn3D?: (faceId: string) => void;
   selectedMagnetEdges?: MagnetEdge[];
   selectedMagnetVertices?: MagnetVertex[];
-  magnetMode?: MagnetMode;
-  magnetEdgeTargetsConfirmed?: boolean;
+  /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
+  picksMagnetVertices?: boolean;
   backgroundClickExitsTool?: boolean;
   onEmptyShortcut?: (shortcut: ShortcutDefinition) => void;
 
@@ -116,7 +116,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
-  magnetMode = 'regular', magnetEdgeTargetsConfirmed = false, backgroundClickExitsTool = false, onEmptyShortcut,
+  picksMagnetVertices = false, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest
 }) => {
@@ -162,10 +162,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   }, [fitRequest?.nonce]);
 
   useEffect(() => {
-    if (activeTool !== 'magnet' || magnetMode !== 'vertex' || !selectedMagnetEdges || selectedMagnetEdges.length !== 2) {
-      setHoveredMagnetVertex(null);
-    }
-  }, [activeTool, magnetMode, selectedMagnetEdges]);
+    if (!picksMagnetVertices) setHoveredMagnetVertex(null);
+  }, [picksMagnetVertices]);
   
   // Derived active faces from template or shape
   const activeFaces = activeTemplate
@@ -416,7 +414,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     }
 
     if (activeTool === 'magnet') {
-      if (e.button === 0 && magnetMode === 'vertex' && selectedMagnetEdges && selectedMagnetEdges.length === 2) {
+      if (e.button === 0 && picksMagnetVertices) {
         const clickedVertex = getClickedVertex(worldPos);
         if (clickedVertex) {
           onMagnetSelectVertex?.(clickedVertex.faceId, clickedVertex.vertexIndex);
@@ -504,9 +502,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
 
     // Hover Logic
     if (setHoveredEdge && setHoveredFaceId) {
-        const hoveredVertex = magnetMode === 'vertex' && selectedMagnetEdges && selectedMagnetEdges.length === 2
-          ? getClickedVertex(worldPos)
-          : null;
+        const hoveredVertex = picksMagnetVertices ? getClickedVertex(worldPos) : null;
         setHoveredMagnetVertex(hoveredVertex);
 
         // Edge Detection
@@ -775,7 +771,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           
           {faceLayer}
 
-          {activeTool === 'magnet' && magnetMode === 'vertex' && selectedMagnetEdges && selectedMagnetEdges.length === 2 && (Object.values(net.faces) as PlacedFace[]).map(face => (
+          {picksMagnetVertices && (Object.values(net.faces) as PlacedFace[]).map(face => (
             <g key={`vertices-${face.id}`} transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}>
               {face.def.vertices.map((vertex, idx) => {
                 const isSelectedVertex = selectedMagnetVertices?.some(selected => selected.faceId === face.id && selected.vertexIndex === idx);
