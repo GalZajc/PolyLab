@@ -412,6 +412,27 @@ const PivotOverlay: React.FC<{
   );
 };
 
+// Until the user orbits, the camera shows the net exactly as the 2D canvas does.
+// 2D has y pointing down, so the matching side is seen from -z with -y up; from +z the net would be mirrored.
+// The 3D model lives in the root face's frame, so the root's 2D rotation has to be put back by the camera.
+const PlanViewCamera: React.FC<{
+  controlsRef: React.MutableRefObject<any>;
+  hasOrbitedRef: React.MutableRefObject<boolean>;
+  rootRotation: number;
+}> = ({ controlsRef, hasOrbitedRef, rootRotation }) => {
+  useFrame(({ camera }) => {
+    const target = controlsRef.current?.target as THREE.Vector3 | undefined;
+    if (!target || hasOrbitedRef.current) return;
+    const position = new THREE.Vector3(target.x, target.y, target.z - camera.position.distanceTo(target));
+    const up = new THREE.Vector3(-Math.sin(rootRotation), -Math.cos(rootRotation), 0);
+    if (camera.position.distanceToSquared(position) < 1e-6 && camera.up.distanceToSquared(up) < 1e-9) return;
+    camera.position.copy(position);
+    camera.up.copy(up);
+    camera.lookAt(target);
+  });
+  return null;
+};
+
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection,
@@ -422,6 +443,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
+  const hasOrbitedRef = useRef(false);
   const pivotTargetsByRootRef = useRef<Record<string, THREE.Vector3>>({});
   const lastStoredTargetRef = useRef<THREE.Vector3 | null>(null);
   const lastEmptyClickTimeRef = useRef(0);
@@ -430,6 +452,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   const [hoveredMagnetVertex, setHoveredMagnetVertex] = React.useState<{ faceId: string; vertexIndex: number } | null>(null);
   const [hoveredMagnetGuideIndex, setHoveredMagnetGuideIndex] = React.useState<number | null>(null);
   const layout = useMemo(() => compute3DLayout(net, rootId), [net, rootId]);
+  const isEmpty = layout.items.length === 0;
+  useEffect(() => {
+    if (isEmpty) hasOrbitedRef.current = false; // a new net starts in plan view again
+  }, [isEmpty]);
   const faceCenters = useMemo(() => Object.fromEntries(
     layout.items
       .filter(item => !!item.face)
@@ -520,7 +546,15 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       originalOnMouseDown(event);
     };
 
+    const markOrbited = () => {
+      if (controls._state === controls.STATE.ROTATE || controls._state === controls.STATE.TOUCH_ROTATE) {
+        hasOrbitedRef.current = true;
+      }
+    };
+    controls.addEventListener('change', markOrbited);
+
     restoreControlsRef.current = () => {
+      controls.removeEventListener('change', markOrbited);
       controls.onMouseDown = originalOnMouseDown;
       if (patchedControlsRef.current === controls) {
         patchedControlsRef.current = null;
@@ -769,13 +803,13 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
 
   return (
     <div ref={containerRef} className={`flex-1 relative h-full ${backgroundTheme === 'dark' ? 'bg-gray-900' : backgroundTheme === 'light' ? 'bg-gray-100' : ''}`} style={backgroundTheme === 'custom' ? { backgroundColor } : undefined} onContextMenu={e => e.preventDefault()}>
-      <Canvas shadows camera={{ position: [0, 0, 500], fov: 45, near: 1, far: 20000 }} onPointerMissed={handleEmptyPointerMissed}>
+      <Canvas shadows camera={{ position: [0, 0, -500], up: [0, -1, 0], fov: 45, near: 1, far: 20000 }} onPointerMissed={handleEmptyPointerMissed}>
         <color attach="background" args={[backgroundColor]} />
         <ambientLight intensity={0.7} />
-        <directionalLight position={[100, 200, 100]} intensity={0.8} />
-        <directionalLight position={[-100, -200, -100]} intensity={0.5} />
-        <pointLight position={[200, 200, 200]} intensity={1} />
-        <pointLight position={[-200, -200, 100]} intensity={0.5} />
+        <directionalLight position={[100, -200, -100]} intensity={0.8} />
+        <directionalLight position={[-100, 200, 100]} intensity={0.5} />
+        <pointLight position={[200, -200, -200]} intensity={1} />
+        <pointLight position={[-200, 200, -100]} intensity={0.5} />
         <TrackballControls
           ref={instance => {
             controlsRef.current = instance;
@@ -790,6 +824,11 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
           rotateSpeed={4}
           zoomSpeed={1.3}
           panSpeed={1.1}
+        />
+        <PlanViewCamera
+          controlsRef={controlsRef}
+          hasOrbitedRef={hasOrbitedRef}
+          rootRotation={(rootId && net.faces[rootId]?.transform.rotation) || 0}
         />
         <PivotOverlay controlsRef={controlsRef} active={isPanning} />
         <group>
