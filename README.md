@@ -79,12 +79,7 @@ Requirements:
 Commands:
 
 1. `npm install`
-2. `npm run dev`
-
-For a production build:
-
-1. `npm run build`
-2. Open the generated app through the included Windows launcher scripts, or serve the `dist` folder.
+2. `npm start` (builds the interface and opens the Electron app)
 
 ## Windows App Launch
 
@@ -94,4 +89,4 @@ This repo includes Windows helper scripts such as:
 - `Open PolyLab.bat`
 - `Launch PolyLab.vbs`
 
-They are intended to make the built app feel more like a standalone desktop tool instead of a raw browser tab.
+They open PolyLab as a standalone Electron app. It uses no installed browser, no local web server and no internet connection; settings and other app data stay in the `user-data` folder inside the project. After changing the source, run `Rebuild PolyLab.bat`.

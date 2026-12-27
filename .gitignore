@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+user-data/
 *.local
 .codex-tmp/
 

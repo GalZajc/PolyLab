@@ -4,6 +4,13 @@ import { X, Printer, FileDown, Maximize, RotateCw } from 'lucide-react';
 import { PolyNet, Point2D, PlacedFace } from '../types';
 import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getEdgeWorldPoints, isPointInPolygon } from '../utils/math';
 
+declare global {
+  interface Window {
+    // Provided by electron/preload.cjs
+    polylab: { printSvg: (job: { svg: string; widthMm: number; heightMm: number }) => Promise<{ success: boolean; reason: string }> };
+  }
+}
+
 interface PrintModalProps {
   net: PolyNet;
   selectedFaceIds: Set<string>;
@@ -358,19 +365,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
 
   const handlePrint = () => {
       const svgContent = getSvgString();
-      const win = window.open('', '', 'width=800,height=600');
-      if (win) {
-          win.document.write(`
-            <html>
-              <head><title>Print PolyNet</title></head>
-              <body style="margin:0; display:flex; justify-content:center; align-items:center;">
-                ${svgContent}
-                <script>setTimeout(() => { window.print(); window.close(); }, 500);</script>
-              </body>
-            </html>
-          `);
-          win.document.close();
-      }
+      void window.polylab.printSvg({ svg: svgContent, widthMm: paper.width, heightMm: paper.height });
   };
 
   const handleExportSVG = () => {

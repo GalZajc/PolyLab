@@ -33,8 +33,8 @@ echo.
 echo [1/4] Checking Node.js...
 where node >nul 2>nul
 if errorlevel 1 (
-    echo Node.js not found. Downloading Node.js 20 LTS...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "& {[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://nodejs.org/dist/v20.18.3/node-v20.18.3-x64.msi' -OutFile '%TEMP_DIR%\nodejs.msi'}"
+    echo Node.js not found. Downloading Node.js 22 LTS...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "& {[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://nodejs.org/dist/v22.12.0/node-v22.12.0-x64.msi' -OutFile '%TEMP_DIR%\nodejs.msi'}"
     if not exist "%TEMP_DIR%\nodejs.msi" (
         echo [ERROR] Failed to download Node.js.
         pause
@@ -60,17 +60,13 @@ if errorlevel 1 (
 
 echo.
 echo [2/4] Installing npm dependencies...
-if not exist "node_modules" (
-    call npm install
-    if errorlevel 1 (
-        echo [ERROR] npm install failed.
-        pause
-        exit /b 1
-    )
-    echo [OK] Dependencies installed.
-) else (
-    echo [OK] node_modules already exists.
+call npm install
+if errorlevel 1 (
+    echo [ERROR] npm install failed.
+    pause
+    exit /b 1
 )
+echo [OK] Dependencies installed.
 
 echo.
 echo [3/4] Building PolyLab...
@@ -84,14 +80,7 @@ echo [OK] Build completed.
 
 echo.
 echo [4/4] Launching PolyLab...
-if exist "Open PolyLab.bat" (
-    start "" "%~dp0Open PolyLab.bat"
-) else if exist "Launch PolyLab.vbs" (
-    start "" wscript.exe "%~dp0Launch PolyLab.vbs"
-) else (
-    start "" "http://127.0.0.1:5173/"
-    call npm run dev -- --host 127.0.0.1
-)
+start "" wscript.exe "%~dp0Launch PolyLab.vbs"
 
 echo.
 echo PolyLab is ready.

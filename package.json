@@ -4,23 +4,28 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "postinstall": "install-electron",
     "build": "vite build",
-    "preview": "vite preview"
+    "start": "vite build && electron ."
   },
   "dependencies": {
-    "@react-three/fiber": "^9.4.0",
-    "three": "^0.181.1",
-    "lucide-react": "^0.554.0",
     "@react-three/drei": "^10.7.7",
-    "react-dom": "^19.2.0",
+    "@react-three/fiber": "^9.4.0",
+    "lucide-react": "^0.554.0",
     "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.181.1",
     "uuid": "^13.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "autoprefixer": "^10.7.1",
+    "electron": "^42.11.18",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.19",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
-  }
+  },
+  "main": "electron/main.mjs"
 }
