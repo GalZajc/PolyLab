@@ -70,7 +70,7 @@ Groups may run over several bodies, so an angle found on one also folds the othe
 **Exact MX** in the export dialog needs Mathematica, which runs hidden and only during the export. The file holds vertices and polygons. After the export the dialog shows the Mathematica input that reads the file from its full path and draws it, with a button that copies it.
 
 - Predefined polygons are exact by themselves. Fold angles that close corners, such as those from the magnet tools, are worked out exactly. An angle copied to another hinge stays exact, also on another net as long as the original is on the canvas.
-- The copy button beside the fold angle is green while the angle is exact: typed as a formula, given by a short one, or determined by corners that meet in 3D. It copies the formula if there is one, for example `ArcCos[Sqrt[5]/3]/Degree`, otherwise all digits. The rules are in `utils/exactAngles.ts`.
+- The copy button beside the fold angle is green while it copies an exact value: a typed formula or a short one that gives the angle, for example `ArcCos[Sqrt[5]/3]/Degree`. Otherwise it copies the digits. The rules are in `utils/exactAngles.ts`.
 - Number fields accept fractions, roots and Mathematica expressions, such as `1/2`, `sqrt(3)` or `ArcCos[1/3]/Degree`.
 - **Mathematica** in the calculator opens a new notebook in `user-data/expressions`. Every `Ctrl+S` there sends the value of the last expression to PolyLab.
 - What has no exact form, such as an angle set by the slider, is written to 30 digits, and the dialog says how many vertices are affected.
@@ -110,8 +110,8 @@ Current settings include:
 - Optional background-click tool exit behavior.
 - Option to hide the regular `3/4/5/6` polygon quick buttons.
 - Option to hide the button for the 3D view, which `Shift+Enter` shows and hides as well.
-- Thickness of marked edges and size of marked vertices in 3D, for all tools.
-- Option to show these marks through the faces; otherwise faces in front cover them.
+- Thickness of marked edges and size of marked vertices, separately for 2D and 3D, for all tools.
+- Option to show the marks in 3D through the faces; otherwise faces in front cover them.
 - Option to keep the 3D pivot in the centroid of the net. A pivot picked by middle click then lasts until the net changes.
 
 ## Run Locally

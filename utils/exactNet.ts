@@ -45,9 +45,6 @@ function describeShape({ type, exact, vertices }: FaceDefinition): ShapeDescript
   return { kind: 'points' };
 }
 
-/** False for a polygon known only by its corners. */
-export const hasExactShape = (def: FaceDefinition) => describeShape(def).kind !== 'points';
-
 export function createExactNetInput(
   net: PolyNet,
   selectedFaceIds: string[],

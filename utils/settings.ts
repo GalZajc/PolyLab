@@ -7,7 +7,9 @@ export interface OtherSettings {
   backgroundClickExitsTool: boolean;
   hideRegularPolygonButtons: boolean;
   hide3DButton: boolean;
-  /** Radii of the marks in 3D, where an ordinary edge is 60 long. */
+  /** Marks in 2D and 3D, where an ordinary edge is 60 long. Other states of a mark, such as hovering, keep their proportion to these. */
+  edgeMarkWidth2D: number;
+  vertexMarkRadius2D: number;
   edgeMarkRadius: number;
   vertexMarkRadius: number;
   marksThroughFaces: boolean;
@@ -20,12 +22,16 @@ export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
   backgroundClickExitsTool: false,
   hideRegularPolygonButtons: false,
   hide3DButton: false,
+  edgeMarkWidth2D: 4,
+  vertexMarkRadius2D: 5.6,
   edgeMarkRadius: 1.5,
   vertexMarkRadius: 5,
   marksThroughFaces: false,
   pivotInCentroid: false
 };
 
+export const EDGE_MARK_2D_RANGE = { min: 1, max: 10, step: 0.2 };
+export const VERTEX_MARK_2D_RANGE = { min: 1, max: 12, step: 0.2 };
 export const EDGE_MARK_RANGE = { min: 0.5, max: 3, step: 0.1 }; // at most the radius in which an edge can be clicked
 export const VERTEX_MARK_RANGE = { min: 1, max: 10, step: 0.25 };
 
@@ -40,6 +46,8 @@ export function sanitizeOtherSettings(value: unknown): OtherSettings {
   return {
     ...settings,
     language: settings.language === 'sl' ? 'sl' : 'en',
+    edgeMarkWidth2D: limit(settings.edgeMarkWidth2D, EDGE_MARK_2D_RANGE),
+    vertexMarkRadius2D: limit(settings.vertexMarkRadius2D, VERTEX_MARK_2D_RANGE),
     edgeMarkRadius: limit(settings.edgeMarkRadius, EDGE_MARK_RANGE),
     vertexMarkRadius: limit(settings.vertexMarkRadius, VERTEX_MARK_RANGE)
   };

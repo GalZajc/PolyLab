@@ -51,6 +51,8 @@ interface Canvas2DProps {
   groupColors?: Map<string, string> | null;
   /** Pans and zooms to these faces once per nonce. */
   fitRequest?: { faceIds: string[]; nonce: number } | null;
+  edgeMarkWidth: number;
+  vertexMarkRadius: number; // of a selected vertex
 }
 
 const SNAP_THRESHOLD = 20;
@@ -93,10 +95,9 @@ interface EdgeMark {
 }
 
 // Memoized, so that hovering or selecting redraws only the faces it changes. Imported nets can have thousands.
-const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: number; isSelected: boolean; marks?: EdgeMark[] }>(
-  ({ face, fill, overlayOpacity, isSelected, marks }) => {
-    const { vertices } = face.def;
-    const pts = vertices.map(v => `${v.x},${v.y}`).join(' ');
+const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: number; isSelected: boolean }>(
+  ({ face, fill, overlayOpacity, isSelected }) => {
+    const pts = face.def.vertices.map(v => `${v.x},${v.y}`).join(' ');
     return (
       <g
         transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}
@@ -104,11 +105,6 @@ const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: 
       >
         <polygon points={pts} fill={fill} stroke="#334155" strokeWidth={isSelected ? 1.5 : 1} />
         {overlayOpacity > 0 && <polygon points={pts} fill="white" fillOpacity={overlayOpacity} pointerEvents="none" />}
-        {marks?.map(({ edgeIndex, color, width }) => {
-          const v = vertices[edgeIndex];
-          const nextV = vertices[(edgeIndex + 1) % vertices.length];
-          return <line key={edgeIndex} x1={v.x} y1={v.y} x2={nextV.x} y2={nextV.y} stroke={color} strokeWidth={width} strokeLinecap="round" />;
-        })}
       </g>
     );
   }
@@ -131,7 +127,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
   picksMagnetVertices = false, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
-  theme = 'light', customBackgroundColor, groupColors, fitRequest
+  theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeMarkWidth, vertexMarkRadius
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const [pan, setPan] = useState({ x: 400, y: 300 });
@@ -715,13 +711,13 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   // Highlighted edges by face. Where several apply, the first one wins.
   const marksByFace = useMemo(() => {
     const marks = new Map<string, EdgeMark[]>();
-    const add = (faceId: string, edgeIndex: number, color: string, width: number) => {
+    const add = (faceId: string, edgeIndex: number, color: string, width = edgeMarkWidth) => {
       const list = marks.get(faceId) || [];
       if (list.some(mark => mark.edgeIndex === edgeIndex)) return;
       marks.set(faceId, [...list, { edgeIndex, color, width }]);
     };
     // Both sides of a link between separate nets light up together.
-    const addWithLinked = (edge: { faceId: string; edgeIndex: number }, color: string, width: number) => {
+    const addWithLinked = (edge: { faceId: string; edgeIndex: number }, color: string, width = edgeMarkWidth) => {
       add(edge.faceId, edge.edgeIndex, color, width);
       const link = getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex);
       if (!link?.separate) return;
@@ -730,14 +726,14 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     };
     net.connections.forEach(conn => {
       if (!selectedConnectionIds.has(conn.id)) return;
-      add(conn.faceAId, conn.edgeAIndex, '#dc2626', 4); // Red
-      add(conn.faceBId, conn.edgeBIndex, '#dc2626', 4);
+      add(conn.faceAId, conn.edgeAIndex, '#dc2626'); // Red
+      add(conn.faceBId, conn.edgeBIndex, '#dc2626');
     });
-    selectedMagnetEdges?.forEach(edge => addWithLinked(edge, edge.color || '#0ea5e9', 4)); // Cyan
-    if (hoveredEdge) addWithLinked(hoveredEdge, '#f59e0b', 3); // Orange
-    if (linkSource) add(linkSource.faceId, linkSource.edgeIndex, '#9333ea', 4); // Purple
+    selectedMagnetEdges?.forEach(edge => addWithLinked(edge, edge.color || '#0ea5e9')); // Cyan
+    if (hoveredEdge) addWithLinked(hoveredEdge, '#f59e0b', 0.75 * edgeMarkWidth); // Orange
+    if (linkSource) add(linkSource.faceId, linkSource.edgeIndex, '#9333ea'); // Purple
     return marks;
-  }, [net, selectedConnectionIds, selectedMagnetEdges, hoveredEdge, linkSource]);
+  }, [net, selectedConnectionIds, selectedMagnetEdges, hoveredEdge, linkSource, edgeMarkWidth]);
 
   const faceLayer = useMemo(() => (Object.values(net.faces) as PlacedFace[]).filter(Boolean).map(face => {
     const isSelected = selectedFaceIds.has(face.id);
@@ -748,10 +744,9 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         fill={groupColors?.get(face.id) ?? face.def.color}
         overlayOpacity={isSelected ? 0.28 : hoveredFaceId === face.id ? 0.16 : 0}
         isSelected={isSelected}
-        marks={marksByFace.get(face.id)}
       />
     );
-  }), [net, selectedFaceIds, hoveredFaceId, marksByFace, groupColors]);
+  }), [net, selectedFaceIds, hoveredFaceId, groupColors]);
 
   return (
     <div
@@ -796,6 +791,26 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           
           {faceLayer}
 
+          {/* Above all faces, so that a neighbor does not cover half of a mark. */}
+          {Array.from(marksByFace, ([faceId, marks]) => {
+            const face = net.faces[faceId];
+            if (!face) return null;
+            const { vertices } = face.def;
+            return (
+              <g
+                key={`marks-${faceId}`}
+                transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}
+                className="pointer-events-none transition-transform duration-75"
+              >
+                {marks.map(({ edgeIndex, color, width }) => {
+                  const v = vertices[edgeIndex];
+                  const nextV = vertices[(edgeIndex + 1) % vertices.length];
+                  return <line key={edgeIndex} x1={v.x} y1={v.y} x2={nextV.x} y2={nextV.y} stroke={color} strokeWidth={width} strokeLinecap="round" />;
+                })}
+              </g>
+            );
+          })}
+
           {picksMagnetVertices && (Object.values(net.faces) as PlacedFace[]).map(face => (
             <g key={`vertices-${face.id}`} transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}>
               {face.def.vertices.map((vertex, idx) => {
@@ -806,10 +821,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                     key={idx}
                     cx={vertex.x}
                     cy={vertex.y}
-                    r={isSelectedVertex ? 5.6 : isHoveredVertex ? 5 : 3.2}
+                    r={vertexMarkRadius * (isSelectedVertex ? 1 : isHoveredVertex ? 0.9 : 0.57)}
                     fill={isSelectedVertex ? '#0ea5e9' : isHoveredVertex ? '#f59e0b' : '#ffffff'}
                     stroke={isHoveredVertex ? '#7c2d12' : '#0f172a'}
-                    strokeWidth={isHoveredVertex ? 1.1 : 0.8}
+                    strokeWidth={vertexMarkRadius * (isHoveredVertex ? 0.2 : 0.14)}
                   />
                 );
               })}

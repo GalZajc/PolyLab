@@ -2054,6 +2054,8 @@ const App: React.FC = () => {
               customBackgroundColor={customThemeColors.canvas2d}
               groupColors={groupColors}
               fitRequest={fitRequest}
+              edgeMarkWidth={otherSettings.edgeMarkWidth2D}
+              vertexMarkRadius={otherSettings.vertexMarkRadius2D}
             />
           </div>
           
@@ -2133,7 +2135,7 @@ const App: React.FC = () => {
                           >
                             <Calculator size={14} />
                           </button>
-                          {displayedConnection && <CopyAngleButton net={net} connection={displayedConnection} />}
+                          {displayedConnection && <CopyAngleButton connection={displayedConnection} />}
                       </div>
                    </div>
                 </>
