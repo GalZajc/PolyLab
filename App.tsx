@@ -88,6 +88,7 @@ const TWO_PI = Math.PI * 2;
 const REGULAR_POLYGON_EPSILON = 1e-3;
 const IMPORT_GAP = 120; // between the existing nets and imported ones
 const SETTINGS_STORAGE_KEY = 'polylab-settings-v1';
+const MIN_PANE = 0.1; // least part of the window for 2D and for 3D
 
 const mod = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
 
@@ -323,8 +324,9 @@ const App: React.FC = () => {
 
   // View Layout
   const [splitRatio, setSplitRatio] = useState(0.5);
-  const [isResizing, setIsResizing] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const canvasPaneRef = useRef<HTMLDivElement>(null);
+  const isSplitMovingRef = useRef(false);
 
   // Shared Hover State
   const [hoveredFaceId, setHoveredFaceId] = useState<string | null>(null);
@@ -368,34 +370,26 @@ const App: React.FC = () => {
   }, [active3DNetRoot, net]);
 
   // --- Split View Logic ---
-  const handleSplitMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setIsResizing(true);
+  // While the line is dragged, only the pane changes its width. The app draws itself again when the line is let go.
+  const handleSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const { left, width } = containerRef.current!.getBoundingClientRect();
+    const ratio = Math.max(MIN_PANE, Math.min(1 - MIN_PANE, (e.clientX - left) / width));
+    isSplitMovingRef.current = true;
+    containerRef.current!.style.setProperty('--view3d-width', `${(1 - MIN_PANE) * width}px`);
+    canvasPaneRef.current!.style.width = `${ratio * 100}%`;
   };
 
-  useEffect(() => {
-    const handleSplitMouseMove = (e: MouseEvent) => {
-      if (isResizing && containerRef.current) {
-        const rect = containerRef.current.getBoundingClientRect();
-        const newRatio = (e.clientX - rect.left) / rect.width;
-        setSplitRatio(Math.max(0.1, Math.min(0.9, newRatio)));
-      }
-    };
+  const stopSplitMove = () => {
+    isSplitMovingRef.current = false;
+    containerRef.current?.style.removeProperty('--view3d-width');
+  };
+  useEffect(() => stopSplitMove, [show3D]); // the 3D view can be hidden during the drag
 
-    const handleSplitMouseUp = () => {
-      setIsResizing(false);
-    };
-
-    if (isResizing) {
-      window.addEventListener('mousemove', handleSplitMouseMove);
-      window.addEventListener('mouseup', handleSplitMouseUp);
-    }
-
-    return () => {
-      window.removeEventListener('mousemove', handleSplitMouseMove);
-      window.removeEventListener('mouseup', handleSplitMouseUp);
-    };
-  }, [isResizing]);
+  const handleSplitEnd = () => {
+    stopSplitMove();
+    setSplitRatio(parseFloat(canvasPaneRef.current!.style.width) / 100);
+  };
 
   useEffect(() => {
     try {
@@ -2029,7 +2023,7 @@ const App: React.FC = () => {
         )}
 
         <div className="flex-1 flex flex-row relative min-h-0" ref={containerRef}>
-          <div style={{ width: show3D ? `${splitRatio * 100}%` : '100%' }} className="relative h-full transition-[width] duration-75 ease-linear">
+          <div ref={canvasPaneRef} style={{ width: show3D ? `${splitRatio * 100}%` : '100%' }} className="relative h-full">
             <Canvas2D 
               net={net} onAddFaces={handleAddFaces}
               onSelectConnection={handleSelectConnection} selectedConnectionIds={selectedConnIds}
@@ -2062,8 +2056,11 @@ const App: React.FC = () => {
           {show3D && (
             <>
               <div 
-                className={`w-1 cursor-col-resize z-10 relative transition-colors flex items-center justify-center group ${uiTheme === 'dark' ? 'bg-[var(--ui-divider)] hover:bg-slate-400' : 'bg-gray-200 hover:bg-blue-400'}`}
-                onMouseDown={handleSplitMouseDown}
+                className={`w-1 cursor-col-resize touch-none z-10 relative transition-colors flex items-center justify-center group ${uiTheme === 'dark' ? 'bg-[var(--ui-divider)] hover:bg-slate-400' : 'bg-gray-200 hover:bg-blue-400'}`}
+                onMouseDown={e => e.preventDefault()} // no text selection
+                onPointerDown={e => { if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId); }}
+                onPointerMove={handleSplitDrag}
+                onLostPointerCapture={handleSplitEnd}
               >
                   <div className={`w-0.5 h-4 rounded transition-colors ${uiTheme === 'dark' ? 'bg-slate-300 group-hover:bg-white' : 'bg-gray-400 group-hover:bg-white'}`} />
               </div>
@@ -2099,6 +2096,7 @@ const App: React.FC = () => {
                     vertexMarkRadius={otherSettings.vertexMarkRadius}
                     marksThroughFaces={otherSettings.marksThroughFaces}
                     pivotInCentroid={otherSettings.pivotInCentroid}
+                    isFrozenRef={isSplitMovingRef}
                   />
               </div>
             </>

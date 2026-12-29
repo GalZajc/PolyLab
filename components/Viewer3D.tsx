@@ -72,6 +72,7 @@ interface Viewer3DProps {
   marksThroughFaces: boolean;
   /** Moves the camera with the centroid of the body whenever its shape changes. */
   pivotInCentroid: boolean;
+  isFrozenRef: React.RefObject<boolean>; // true while only the width of the pane changes
 }
 
 const FIELD_OF_VIEW = 45;
@@ -465,6 +466,17 @@ const PivotOverlay: React.FC<{
   );
 };
 
+// Draws every frame. While frozen, once per size is enough: the last picture stays on the canvas.
+const SceneRenderer: React.FC<{ isFrozenRef: React.RefObject<boolean> }> = ({ isFrozenRef }) => {
+  const drawnWidthRef = useRef(0);
+  useFrame(({ gl, scene, camera, size }) => {
+    if (isFrozenRef.current && size.width === drawnWidthRef.current) return;
+    gl.render(scene, camera);
+    drawnWidthRef.current = size.width;
+  }, 1); // a positive priority replaces the automatic drawing
+  return null;
+};
+
 // Until the user orbits, the camera shows the net exactly as the 2D canvas does.
 // 2D has y pointing down, so the matching side is seen from -z with -y up; from +z the net would be mirrored.
 // The 3D model lives in the root face's frame, so the root's 2D rotation has to be put back by the camera.
@@ -516,7 +528,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
-  edgeMarkRadius, vertexMarkRadius, marksThroughFaces, pivotInCentroid
+  edgeMarkRadius, vertexMarkRadius, marksThroughFaces, pivotInCentroid, isFrozenRef
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
@@ -942,8 +954,17 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   };
 
   return (
-    <div ref={containerRef} className={`flex-1 relative h-full ${backgroundTheme === 'dark' ? 'bg-gray-900' : backgroundTheme === 'light' ? 'bg-gray-100' : ''}`} style={backgroundTheme === 'custom' ? { backgroundColor } : undefined} onContextMenu={e => e.preventDefault()}>
-      <Canvas shadows camera={{ position: [0, 0, -500], up: [0, -1, 0], fov: FIELD_OF_VIEW, near: 1, far: 200000 }} onPointerMissed={handleEmptyPointerMissed}>
+    <div ref={containerRef} className="relative flex h-full flex-1 justify-center overflow-hidden" style={{ backgroundColor }} onContextMenu={e => e.preventDefault()}>
+      {/* A new size is slow for the canvas. While the line between 2D and 3D is dragged, --view3d-width keeps it as wide as it can get
+          and the pane shows its middle. The height sets the scale, so the picture is the same. */}
+      <Canvas
+        shadows
+        resize={{ debounce: 0 }}
+        className="shrink-0 [&>div]:flex [&>div]:justify-center [&_canvas]:shrink-0"
+        style={{ width: 'var(--view3d-width, 100%)' }}
+        camera={{ position: [0, 0, -500], up: [0, -1, 0], fov: FIELD_OF_VIEW, near: 1, far: 200000 }}
+        onPointerMissed={handleEmptyPointerMissed}
+      >
         <color attach="background" args={[backgroundColor]} />
         <ambientLight intensity={0.7} />
         <directionalLight position={[100, -200, -100]} intensity={0.8} />
@@ -958,6 +979,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
           zoomSpeed={1.3}
           panSpeed={1.1}
         />
+        <SceneRenderer isFrozenRef={isFrozenRef} />
         <PlanViewCamera
           controlsRef={controlsRef}
           hasOrbitedRef={hasOrbitedRef}
