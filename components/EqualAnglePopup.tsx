@@ -15,9 +15,9 @@ interface EqualAnglePopupProps {
 /** What has to meet, and which of the shapes found is applied. */
 export const EqualAnglePopup: React.FC<EqualAnglePopupProps> = ({ uiTheme, target, onTargetChange, shapeIndex, shapeCount, onOtherShape }) => {
   const isDark = uiTheme === 'dark';
-  const plain = isDark ? 'text-gray-100 hover:bg-[#242424]' : 'text-gray-700 hover:bg-gray-100';
+  const plain = isDark ? 'text-[color:var(--ui-text)] hover:bg-[var(--ui-subtle)]' : 'text-gray-700 hover:bg-gray-100';
   return (
-    <div className={`absolute left-4 top-16 z-20 flex items-center gap-1 rounded-lg border p-1 text-xs shadow-lg ${isDark ? 'border-[#3d3d3d] bg-[#141414]' : 'border-gray-200 bg-white'}`}>
+    <div className={`absolute left-4 top-16 z-20 flex items-center gap-1 rounded-lg border p-1 text-xs shadow-lg ${isDark ? 'border-[color:var(--ui-border)] bg-[var(--ui-panel)]' : 'border-gray-200 bg-white'}`}>
       {target && ([['edge', 'Edges'], ['vertex', 'Vertices']] as const).map(([value, label]) => (
         <button
           key={value}
@@ -28,7 +28,7 @@ export const EqualAnglePopup: React.FC<EqualAnglePopupProps> = ({ uiTheme, targe
         </button>
       ))}
       {shapeCount > 1 && (
-        <div className={`flex items-center ${target ? 'ml-1 border-l pl-1' : ''} ${isDark ? 'border-[#3d3d3d] text-gray-100' : 'border-gray-200 text-gray-700'}`}>
+        <div className={`flex items-center ${target ? 'ml-1 border-l pl-1' : ''} ${isDark ? 'border-[color:var(--ui-border)] text-[color:var(--ui-text)]' : 'border-gray-200 text-gray-700'}`}>
           <button onClick={event => { event.currentTarget.blur(); onOtherShape(-1); }} aria-label={t('Previous Shape')} className={`rounded p-1 ${plain}`}><ChevronLeft size={12} /></button>
           <span className="px-1 tabular-nums">{shapeIndex + 1} / {shapeCount}</span>
           <button onClick={event => { event.currentTarget.blur(); onOtherShape(1); }} aria-label={t('Next Shape')} className={`rounded p-1 ${plain}`}><ChevronRight size={12} /></button>

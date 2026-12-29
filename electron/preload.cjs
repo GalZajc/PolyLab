@@ -8,6 +8,8 @@ const listen = (channel, listener) => {
 };
 
 contextBridge.exposeInMainWorld('polylab', {
+  toggleFullScreen: () => ipcRenderer.invoke('toggle-full-screen'),
+  setTitleBar: style => ipcRenderer.invoke('set-title-bar', style),
   printSvg: job => ipcRenderer.invoke('print-svg', job),
   exportExact: job => ipcRenderer.invoke('export-exact', job),
   cancelExportExact: () => ipcRenderer.invoke('cancel-export-exact'),

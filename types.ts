@@ -115,6 +115,9 @@ declare global {
   interface Window {
     // Provided by electron/preload.cjs
     polylab: {
+      toggleFullScreen: () => Promise<void>;
+      /** `dark` gives white texts and buttons on it. */
+      setTitleBar: (style: { color: string; dark: boolean }) => Promise<void>;
       printSvg: (job: { svg: string; widthMm: number; heightMm: number }) => Promise<{ success: boolean; reason: string }>;
       /** null when no file was chosen. */
       exportExact: (job: { input: unknown; defaultName: string; title: string }) => Promise<ExactExportReport | null>;

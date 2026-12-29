@@ -20,6 +20,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - 3D view shows the currently focused connected net and supports inspection, selection, pivot picking, and magnet previews.
 - Middle click on a face sets the 3D pivot.
 - Shift+Enter toggles the 3D pane by default.
+- F11 hides the title bar and shows PolyLab on the full screen; F11 again brings it back.
 - Most tools work in both views, including face and edge selection.
 
 ## Tools
@@ -104,7 +105,7 @@ Current settings include:
 
 - Language of the interface: Slovenian or English, chosen with the flags at the top.
 - Remappable keyboard and mouse shortcuts.
-- Light/dark/custom appearance for menus, 2D canvas, 3D background, and print paper preview.
+- Light/dark/custom appearance for menus, 2D canvas, 3D background, and print paper preview. All menus, warnings, the color menu and (on Windows 11) the title bar follow a custom color; `utils/uiColors.ts` derives their shades and readable texts from it.
 - Magnet preview guides toggle.
 - Optional background-click tool exit behavior.
 - Option to hide the regular `3/4/5/6` polygon quick buttons.

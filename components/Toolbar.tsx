@@ -58,18 +58,19 @@ interface ToolbarProps {
   shortcutError: string | null;
   onShortcutChange: (action: ShortcutAction, shortcut: ShortcutDefinition) => boolean;
   themes: {
-    ui: 'light' | 'dark';
+    ui: 'light' | 'dark' | 'custom';
     canvas2d: 'light' | 'dark' | 'custom';
     view3d: 'light' | 'dark' | 'custom';
     printPaper: 'light' | 'dark' | 'custom';
   };
   onThemeChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: 'light' | 'dark' | 'custom') => void;
   customThemeColors: {
+    ui: string;
     canvas2d: string;
     view3d: string;
     printPaper: string;
   };
-  onCustomThemeColorChange: (key: 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
+  onCustomThemeColorChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
   otherSettings: OtherSettings;
   onOtherSettingChange: <K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => void;
 }
@@ -357,7 +358,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <div
         ref={toolbarRef}
         onWheel={event => { if (!(event.target as Element).closest('.menu-panel')) scrollButtons(event.deltaY); }}
-        className={`relative z-30 flex h-full w-12 shrink-0 select-none flex-col items-center overflow-visible border-r py-2.5 ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#242424] text-gray-100' : 'border-gray-200 bg-gray-100'}`}
+        className={`relative z-30 flex h-full w-12 shrink-0 select-none flex-col items-center overflow-visible border-r py-2.5 ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-subtle)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-gray-100'}`}
       >
       <div ref={buttonsRef} style={{ marginTop: -scrollTop }} className="flex min-h-full w-full shrink-0 flex-col items-center">
         <button
@@ -398,7 +399,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showLinkMenu && (
-            <MenuPanel className={`top-0 w-60 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`top-0 w-60 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Link Modes')}</div>
               <div className="space-y-1">
                 {linkOptions.map(option => (
@@ -449,7 +450,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showMagnetMenu && (
-            <MenuPanel className={`top-0 w-64 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`top-0 w-64 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Magnet Modes')}</div>
               <div className="space-y-1">
                 {magnetModeOptions.map(option => (
@@ -498,7 +499,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
 
           {showNgonInput && (
-            <MenuPanel className={`top-0 w-48 rounded-lg border p-3 shadow-xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`top-0 w-48 rounded-lg border p-3 shadow-xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-bold text-gray-700">{t('Sides (3-50)')}</span>
                 <button onClick={() => setShowNgonInput(false)} className="text-gray-400 hover:text-gray-600">
@@ -516,7 +517,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     const parsedValue = Number.parseInt(event.target.value, 10);
                     setNgonValue(Number.isFinite(parsedValue) ? String(parsedValue) : '7');
                   }}
-                  className={`w-full rounded border px-2 py-1 text-sm outline-none focus:border-blue-500 ${uiTheme === 'dark' ? 'border-[#4a4a4a] bg-[#1b1b1b] text-gray-100' : 'border-gray-300 bg-white text-gray-900'}`}
+                  className={`w-full rounded border px-2 py-1 text-sm outline-none focus:border-blue-500 ${uiTheme === 'dark' ? 'border-[color:var(--ui-field-border)] bg-[var(--ui-surface)] text-[color:var(--ui-text)]' : 'border-gray-300 bg-white text-gray-900'}`}
                   autoFocus
                   onKeyDown={event => event.key === 'Enter' && submitNgon()}
                 />
@@ -613,7 +614,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         {showCatalanMenu && (
-          <MenuPanel className={`bottom-3 w-64 rounded-xl border p-3 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+          <MenuPanel className={`bottom-3 w-64 rounded-xl border p-3 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
             <div className="mb-2 flex items-center justify-between">
               <div>
                 <div className="text-sm font-semibold text-gray-800">{t('Catalan Faces')}</div>
@@ -683,7 +684,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showSaveMenu && (
-            <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Save Options')}</div>
               <div className="space-y-1">
                 <button
@@ -745,7 +746,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showOpenMenu && (
-            <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Open Options')}</div>
               <div className="space-y-1">
                 <button

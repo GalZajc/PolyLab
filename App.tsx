@@ -21,6 +21,7 @@ import {
 import { EqualAnglePicks, EqualAnglePreview, NO_EQUAL_ANGLE_PICKS, confirmHinges, getEqualAnglePreview, toggleHinge, togglePairPick } from './utils/equalAngles';
 import { EqualAnglePopup } from './components/EqualAnglePopup';
 import { sanitizeOtherSettings, OtherSettings } from './utils/settings';
+import { applyUiColor } from './utils/uiColors';
 import { count, setLanguage, t } from './utils/i18n';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, ShortcutAction, ShortcutDefinition, formatShortcut, matchesShortcut, shortcutToId } from './utils/shortcuts';
 import { buildMeshExportData } from './utils/meshExport';
@@ -37,15 +38,15 @@ interface HistoryItem {
   selConns: Set<string>;
 }
 
-type ThemeMode = 'light' | 'dark';
-type SurfaceThemeMode = 'light' | 'dark' | 'custom';
+type ThemeMode = 'light' | 'dark' | 'custom';
 type ThemeSettings = {
   ui: ThemeMode;
-  canvas2d: SurfaceThemeMode;
-  view3d: SurfaceThemeMode;
-  printPaper: SurfaceThemeMode;
+  canvas2d: ThemeMode;
+  view3d: ThemeMode;
+  printPaper: ThemeMode;
 };
 type CustomThemeColors = {
+  ui: string;
   canvas2d: string;
   view3d: string;
   printPaper: string;
@@ -179,6 +180,7 @@ const defaultThemes: ThemeSettings = {
   printPaper: 'light'
 };
 const defaultCustomThemeColors: CustomThemeColors = {
+  ui: '#1e293b',
   canvas2d: '#000000',
   view3d: '#000000',
   printPaper: '#ffffff'
@@ -238,13 +240,7 @@ const sanitizeThemes = (value: unknown): ThemeSettings => {
   const merged = { ...defaultThemes };
   if (!value || typeof value !== 'object') return merged;
   (Object.keys(defaultThemes) as (keyof ThemeSettings)[]).forEach(key => {
-    const candidate = (value as Record<string, SurfaceThemeMode | ThemeMode | undefined>)[key];
-    if (key === 'ui') {
-      if (candidate === 'light' || candidate === 'dark') {
-        merged.ui = candidate;
-      }
-      return;
-    }
+    const candidate = (value as Record<string, ThemeMode | undefined>)[key];
     if (candidate === 'light' || candidate === 'dark' || candidate === 'custom') {
       merged[key] = candidate;
     }
@@ -301,6 +297,7 @@ const App: React.FC = () => {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [themes, setThemes] = useState<ThemeSettings>(() => sanitizeThemes(storedSettings.themes));
   const [customThemeColors, setCustomThemeColors] = useState<CustomThemeColors>(() => sanitizeCustomThemeColors(storedSettings.customThemeColors));
+  const uiTheme = themes.ui === 'light' ? 'light' : 'dark'; // menus in a custom color are the dark ones with other variables
   const [otherSettings, setOtherSettings] = useState<OtherSettings>(() => sanitizeOtherSettings(storedSettings.otherSettings));
   const { language } = otherSettings;
   setLanguage(language); // before anything below is drawn
@@ -416,11 +413,17 @@ const App: React.FC = () => {
     }
   }, [customThemeColors, magnetMode, otherSettings, shortcuts, show3D, themes]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (typeof document === 'undefined') return;
-    document.body.style.backgroundColor = themes.ui === 'dark' ? '#141414' : '#ffffff';
-    document.body.style.colorScheme = themes.ui === 'dark' ? 'dark' : 'light';
-  }, [themes.ui]);
+    applyUiColor(themes.ui === 'custom' ? customThemeColors.ui : null);
+    document.body.style.backgroundColor = uiTheme === 'dark' ? 'var(--ui-panel)' : '#ffffff';
+    document.body.style.colorScheme = uiTheme === 'dark' ? 'var(--ui-scheme)' : 'light';
+    // The title bar continues the toolbar.
+    const variables = window.getComputedStyle(document.documentElement);
+    void window.polylab.setTitleBar(uiTheme === 'dark'
+      ? { color: variables.getPropertyValue('--ui-subtle').trim(), dark: variables.getPropertyValue('--ui-scheme').trim() === 'dark' }
+      : { color: '#f3f4f6', dark: false });
+  }, [customThemeColors.ui, themes.ui, uiTheme]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -665,7 +668,7 @@ const App: React.FC = () => {
     clearMagnetSelection();
   }, [clearMagnetSelection]);
 
-  const handleThemeChange = useCallback((key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: ThemeMode | SurfaceThemeMode) => {
+  const handleThemeChange = useCallback((key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: ThemeMode) => {
     setThemes(prev => ({ ...prev, [key]: value }));
   }, []);
 
@@ -1844,6 +1847,19 @@ const App: React.FC = () => {
     get3DRootId
   ]);
 
+  // Works in every menu too, unlike the shortcuts above.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || !matchesShortcut(event, shortcuts.fullScreen)) return;
+      const types = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (types && event.target instanceof Element && event.target.closest('input, textarea, select')) return;
+      event.preventDefault();
+      void window.polylab.toggleFullScreen();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [shortcuts.fullScreen]);
+
   const displayedConnection = selectedConnIds.size > 0 ? net.connections.find(conn => conn.id === Array.from(selectedConnIds)[0]) : undefined;
   const displayFoldAngle = displayedConnection?.foldAngle ?? 0;
   const firstSelectedFace = selectedRootId ? net.faces[selectedRootId] : null;
@@ -1921,7 +1937,7 @@ const App: React.FC = () => {
   const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select') || (selectedFaceIds.size > 0 && activeTool === 'rotate');
 
   return (
-    <div className={`flex h-screen w-screen overflow-clip font-sans ${themes.ui === 'dark' ? 'ui-theme-dark bg-[#141414] text-gray-100' : 'bg-white text-gray-800'}`}>
+    <div className={`flex h-screen w-screen overflow-clip font-sans ${uiTheme === 'dark' ? 'ui-theme-dark bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'bg-white text-gray-800'}`}>
       <Toolbar 
         activeShape={activeShape}
         onSelectShape={(t) => {
@@ -1958,7 +1974,7 @@ const App: React.FC = () => {
         onEscapeAction={handleEscapeAction}
         onImportShape={handleImportShape}
         onPrint={() => setShowPrintModal(true)}
-        uiTheme={themes.ui}
+        uiTheme={uiTheme}
         shortcutTitles={shortcutTitles}
         shortcuts={shortcuts}
         shortcutError={shortcutError}
@@ -1972,13 +1988,13 @@ const App: React.FC = () => {
       />
       
       <div className="min-w-0 flex-1 flex flex-col relative">
-        {!otherSettings.hide3DButton && <div className={`absolute top-4 right-4 z-20 flex gap-2 ${themes.ui === 'dark' ? 'ui-theme-dark' : ''}`}>
+        {!otherSettings.hide3DButton && <div className={`absolute top-4 right-4 z-20 flex gap-2 ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
              <button onClick={(e) => { (e.currentTarget as HTMLButtonElement).blur(); handleToggle3D(); }}
                className={`group relative flex items-center gap-2 px-3 py-2 rounded shadow-sm border text-sm font-medium transition-colors ${
                  show3D
                    ? 'bg-blue-600 text-white border-blue-700'
-                   : themes.ui === 'dark'
-                     ? 'bg-[#141414] text-gray-100 border-[#3d3d3d] hover:bg-[#242424]'
+                   : uiTheme === 'dark'
+                     ? 'bg-[var(--ui-panel)] text-[color:var(--ui-text)] border-[color:var(--ui-border)] hover:bg-[var(--ui-subtle)]'
                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
                }`}>
                <Cuboid size={16} /> {t(show3D ? 'Hide 3D' : 'Show 3D')}
@@ -2003,7 +2019,7 @@ const App: React.FC = () => {
 
         {activeTool === 'magnet' && magnetMode === 'equal' && (equalAnglePicks.picksPairs || (equalAngleResult && equalAngleResult.candidates.length > 1)) && (
           <EqualAnglePopup
-            uiTheme={themes.ui}
+            uiTheme={uiTheme}
             target={equalAnglePicks.picksPairs ? equalAngleTarget : null}
             onTargetChange={setEqualAngleTarget}
             shapeIndex={equalAngleResult?.index ?? 0}
@@ -2044,10 +2060,10 @@ const App: React.FC = () => {
           {show3D && (
             <>
               <div 
-                className={`w-1 cursor-col-resize z-10 relative transition-colors flex items-center justify-center group ${themes.ui === 'dark' ? 'bg-slate-600 hover:bg-slate-400' : 'bg-gray-200 hover:bg-blue-400'}`}
+                className={`w-1 cursor-col-resize z-10 relative transition-colors flex items-center justify-center group ${uiTheme === 'dark' ? 'bg-[var(--ui-divider)] hover:bg-slate-400' : 'bg-gray-200 hover:bg-blue-400'}`}
                 onMouseDown={handleSplitMouseDown}
               >
-                  <div className={`w-0.5 h-4 rounded transition-colors ${themes.ui === 'dark' ? 'bg-slate-300 group-hover:bg-white' : 'bg-gray-400 group-hover:bg-white'}`} />
+                  <div className={`w-0.5 h-4 rounded transition-colors ${uiTheme === 'dark' ? 'bg-slate-300 group-hover:bg-white' : 'bg-gray-400 group-hover:bg-white'}`} />
               </div>
               <div style={{ flex: 1 }} className="relative h-full min-w-0">
                   <Viewer3D 
@@ -2088,7 +2104,7 @@ const App: React.FC = () => {
         </div>
 
         {showBottomBar && (
-          <div className={`h-14 border-t flex items-center overflow-hidden px-4 shadow-[0_-2px_10px_rgba(0,0,0,0.05)] z-20 justify-between shrink-0 ${themes.ui === 'dark' ? 'ui-theme-dark bg-[#141414] border-[#3d3d3d] text-gray-100' : 'bg-white border-gray-200'}`}>
+          <div className={`h-14 border-t flex items-center overflow-hidden px-4 shadow-[0_-2px_10px_rgba(0,0,0,0.05)] z-20 justify-between shrink-0 ${uiTheme === 'dark' ? 'ui-theme-dark bg-[var(--ui-panel)] border-[color:var(--ui-border)] text-[color:var(--ui-text)]' : 'bg-white border-gray-200'}`}>
             <div className="flex items-center gap-6">
               {selectedConnIds.size > 0 && activeTool === 'select' ? (
                 <>
@@ -2102,7 +2118,7 @@ const App: React.FC = () => {
                         onChange={(e) => handleFoldChange(parseFloat(e.target.value))} 
                         className="w-48 accent-blue-600"
                       />
-                     <div className={`flex items-center rounded px-2 py-1 border ${themes.ui === 'dark' ? 'bg-[#242424] border-[#3d3d3d]' : 'bg-gray-100 border-gray-200'}`}>
+                     <div className={`flex items-center rounded px-2 py-1 border ${uiTheme === 'dark' ? 'bg-[var(--ui-subtle)] border-[color:var(--ui-border)]' : 'bg-gray-100 border-gray-200'}`}>
                           <MathInput 
                             value={displayFoldAngle}
                             onChange={handleFoldChange}
@@ -2133,7 +2149,7 @@ const App: React.FC = () => {
                         onChange={(e) => handleRotateAbs(parseFloat(e.target.value))} 
                         className="w-48 accent-purple-600"
                       />
-                      <div className={`flex items-center rounded px-2 py-1 border ${themes.ui === 'dark' ? 'bg-[#242424] border-[#3d3d3d]' : 'bg-gray-100 border-gray-200'}`}>
+                      <div className={`flex items-center rounded px-2 py-1 border ${uiTheme === 'dark' ? 'bg-[var(--ui-subtle)] border-[color:var(--ui-border)]' : 'bg-gray-100 border-gray-200'}`}>
                          <MathInput
                             value={currentRotationDeg}
                             onChange={handleRotateAbs}
@@ -2175,7 +2191,7 @@ const App: React.FC = () => {
         <CalculatorPopup 
            initialExpression={getAngleExpression(displayedConnection)}
            isAngle
-           uiTheme={themes.ui}
+           uiTheme={uiTheme}
            onClose={() => setShowCalculator(false)}
            onApply={(val, exact) => { 
              if (selectedConnIds.size === 0) return;
@@ -2188,7 +2204,7 @@ const App: React.FC = () => {
       {activeTool === 'bucket' && (
         <div className="absolute left-12 top-[8.5rem] z-40">
           <ColorPickerPopup
-            uiTheme={themes.ui}
+            uiTheme={uiTheme}
             color={bucketTargetFaceId ? net.faces[bucketTargetFaceId]?.def.color : undefined}
             onChange={previewBucketColor}
             onCommit={commitBucketColor}
@@ -2201,7 +2217,7 @@ const App: React.FC = () => {
          <PrintModal 
             net={net}
             selectedFaceIds={selectedFaceIds}
-            uiTheme={themes.ui}
+            uiTheme={uiTheme}
             paperTheme={themes.printPaper}
             customPaperColor={customThemeColors.printPaper}
             onClose={() => setShowPrintModal(false)}
@@ -2210,7 +2226,7 @@ const App: React.FC = () => {
 
       {showExportMeshModal && (
         <ExportMeshModal
-          uiTheme={themes.ui}
+          uiTheme={uiTheme}
           selectedFaceCount={selectedFaceIds.size}
           totalFaceCount={Object.keys(net.faces).length}
           onClose={() => setShowExportMeshModal(false)}
@@ -2222,7 +2238,7 @@ const App: React.FC = () => {
 
       {rearrangement?.net === net && (
         <UnfoldDialog
-          uiTheme={themes.ui}
+          uiTheme={uiTheme}
           title={t('Rearrange Nets')}
           subtitle={t('The same shape in 3D, cut into other nets.')}
           actionLabel={t('Rearrange')}
@@ -2234,7 +2250,7 @@ const App: React.FC = () => {
 
       {importFiles && (
         <ImportMeshModal
-          uiTheme={themes.ui}
+          uiTheme={uiTheme}
           files={importFiles}
           onFilesChange={setImportFiles}
           onClose={() => setImportFiles(null)}
@@ -2242,7 +2258,7 @@ const App: React.FC = () => {
         />
       )}
 
-      {message !== null && <MessageDialog uiTheme={themes.ui} message={message} onClose={() => setMessage(null)} />}
+      {message !== null && <MessageDialog uiTheme={uiTheme} message={message} onClose={() => setMessage(null)} />}
     </div>
   );
 };

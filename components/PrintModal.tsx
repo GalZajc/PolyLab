@@ -667,7 +667,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
              {/* Preview Panel */}
              <div
                 className={`flex-1 bg-gray-200 flex items-center justify-center overflow-hidden relative ${dragStart ? 'cursor-grabbing' : 'cursor-grab'}`}
-                style={uiTheme === 'dark' ? { backgroundColor: '#323232' } : undefined}
+                style={uiTheme === 'dark' ? { backgroundColor: 'var(--ui-raised)' } : undefined}
                 ref={containerRef}
                 onWheel={handlePreviewWheel}
                 onMouseDown={handlePreviewMouseDown}

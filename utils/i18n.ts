@@ -182,6 +182,7 @@ const SLOVENIAN = {
   'Reflect Tool': 'Zrcaljenje',
   'Color Linked Nets': 'Obarvaj povezane mreže',
   'Toggle 3D View': 'Pokaži ali skrij 3D',
+  'Full Screen Without The Title Bar': 'Cel zaslon brez naslovne vrstice',
   'Triangle, Square, ... 9-gon': 'Trikotnik, kvadrat … 9-kotnik',
   'Rotate Tool: Turn Net': 'Vrtenje: zasukaj mrežo',
   'Magnet Tool: Confirm Selection': 'Magnet: potrdi izbiro',

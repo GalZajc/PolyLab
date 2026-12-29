@@ -14,8 +14,7 @@ import { EDGE_MARK_RANGE, OtherSettings, VERTEX_MARK_RANGE } from '../utils/sett
 import { t } from '../utils/i18n';
 import { ColorPickerPopup } from './ColorPickerPopup';
 
-type ThemeMode = 'light' | 'dark';
-type SurfaceThemeMode = 'light' | 'dark' | 'custom';
+type ThemeMode = 'light' | 'dark' | 'custom';
 
 const LANGUAGES = [['sl', 'Slovenščina'], ['en', 'English']] as const;
 const SWITCHES = [
@@ -32,23 +31,24 @@ const SLIDERS = [
 ] as const;
 
 interface SettingsPopupProps {
-  uiTheme: ThemeMode;
+  uiTheme: 'light' | 'dark';
   shortcuts: Record<ShortcutAction, ShortcutDefinition>;
   shortcutError: string | null;
   onShortcutChange: (action: ShortcutAction, shortcut: ShortcutDefinition) => boolean;
   themes: {
     ui: ThemeMode;
-    canvas2d: SurfaceThemeMode;
-    view3d: SurfaceThemeMode;
-    printPaper: SurfaceThemeMode;
+    canvas2d: ThemeMode;
+    view3d: ThemeMode;
+    printPaper: ThemeMode;
   };
-  onThemeChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: ThemeMode | SurfaceThemeMode) => void;
+  onThemeChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: ThemeMode) => void;
   customThemeColors: {
+    ui: string;
     canvas2d: string;
     view3d: string;
     printPaper: string;
   };
-  onCustomThemeColorChange: (key: 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
+  onCustomThemeColorChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
   otherSettings: OtherSettings;
   onOtherSettingChange: <K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => void;
   onClose: () => void;
@@ -69,7 +69,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
 }) => {
   const [openSection, setOpenSection] = useState<'shortcuts' | 'appearance' | 'other' | null>(null);
   const [listeningAction, setListeningAction] = useState<ShortcutAction | null>(null);
-  const [customColorTarget, setCustomColorTarget] = useState<'canvas2d' | 'view3d' | 'printPaper' | null>(null);
+  const [customColorTarget, setCustomColorTarget] = useState<'ui' | 'canvas2d' | 'view3d' | 'printPaper' | null>(null);
   const pendingMouseShortcutRef = useRef<ShortcutDefinition | null>(null);
   const pendingMouseTimerRef = useRef<number | null>(null);
 
@@ -144,8 +144,8 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
   const sectionButtonClass = 'flex w-full items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-left text-sm font-semibold text-gray-800 hover:bg-gray-50';
 
   return (
-    <div className={`menu-panel absolute bottom-3 left-full z-50 ml-2 max-h-[calc(100%-1.5rem)] w-[30rem] overflow-visible rounded-2xl border shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-gray-100'}`}>
-      <div className={`menu-subtle sticky top-0 z-10 flex items-center justify-between rounded-t-2xl border-b px-5 py-3.5 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-100'}`}>
+    <div className={`menu-panel absolute bottom-3 left-full z-50 ml-2 max-h-[calc(100%-1.5rem)] w-[30rem] overflow-visible rounded-2xl border shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-gray-100'}`}>
+      <div className={`menu-subtle sticky top-0 z-10 flex items-center justify-between rounded-t-2xl border-b px-5 py-3.5 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
         <div className="flex items-center gap-2 text-base font-semibold text-gray-800">
           <Settings size={18} className="text-blue-600" />
           <span>{t('Settings')}</span>
@@ -171,7 +171,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           ))}
         </div>
 
-        <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-100'}`}>
+        <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
           <button type="button" onClick={() => setOpenSection(openSection === 'shortcuts' ? null : 'shortcuts')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Keyboard size={16} className="text-blue-600" />
@@ -181,7 +181,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           </button>
 
           {openSection === 'shortcuts' && (
-            <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-white'}`}>
+            <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-surface)]' : 'border-gray-200 bg-white'}`}>
               <div className="text-xs text-gray-500">{t('Click a shortcut button, then press a key combination or click a mouse combination. Duplicate assignments are rejected.')}</div>
               {shortcutError && (
                 <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -189,7 +189,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                 </div>
               )}
               {SHORTCUT_ACTIONS.map(action => (
-                <div key={action} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                <div key={action} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-50'}`}>
                   <span className="text-sm text-gray-700">{t(SHORTCUT_LABELS[action])}</span>
                   <button
                     type="button"
@@ -205,7 +205,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                 </div>
               ))}
               {FIXED_SHORTCUTS.map(([label, keys]) => (
-                <div key={label} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                <div key={label} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-50'}`}>
                   <span className="text-sm text-gray-700">{t(label)}</span>
                   <span className="whitespace-nowrap px-3 py-1.5 text-xs font-medium text-gray-500">{keys === 'Ctrl + Click' ? t(keys) : keys}</span>
                 </div>
@@ -214,7 +214,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           )}
         </div>
 
-        <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-100'}`}>
+        <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
           <button type="button" onClick={() => setOpenSection(openSection === 'appearance' ? null : 'appearance')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Moon size={16} className="text-indigo-600" />
@@ -224,27 +224,24 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           </button>
 
           {openSection === 'appearance' && (
-            <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-gray-50'}`}>
+            <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-surface)]' : 'border-gray-200 bg-gray-50'}`}>
               {([
                 ['ui', 'Menus And Bars'],
                 ['canvas2d', '2D Canvas'],
                 ['view3d', '3D Background'],
                 ['printPaper', 'Print Paper Preview']
               ] as const).map(([themeKey, label]) => {
-                const isCustomCapable = themeKey !== 'ui';
-                const availableModes = (isCustomCapable ? ['light', 'dark', 'custom'] : ['light', 'dark']) as (ThemeMode | SurfaceThemeMode)[];
-
                 return (
-                  <div key={themeKey} className={`menu-subtle rounded-lg border px-3 py-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-white'}`}>
+                  <div key={themeKey} className={`menu-subtle rounded-lg border px-3 py-3 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-white'}`}>
                     <div className="mb-2 text-sm font-medium text-gray-700">{t(label)}</div>
-                    <div className={`menu-surface flex gap-2 rounded-lg border p-1 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-gray-50'}`}>
-                      {availableModes.map(mode => (
+                    <div className={`menu-surface flex gap-2 rounded-lg border p-1 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-surface)]' : 'border-gray-200 bg-gray-50'}`}>
+                      {(['light', 'dark', 'custom'] as const).map(mode => (
                         <button
                           key={mode}
                           type="button"
                           onClick={() => {
                             onThemeChange(themeKey, mode);
-                            setCustomColorTarget(mode === 'custom' && themeKey !== 'ui' && customColorTarget !== themeKey ? themeKey : null);
+                            setCustomColorTarget(mode === 'custom' && customColorTarget !== themeKey ? themeKey : null);
                           }}
                           className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
                             themes[themeKey] === mode
@@ -264,7 +261,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           )}
         </div>
 
-        <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-100'}`}>
+        <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
           <button type="button" onClick={() => setOpenSection(openSection === 'other' ? null : 'other')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Settings size={16} className="text-blue-600" />
@@ -274,9 +271,9 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           </button>
 
           {openSection === 'other' && (
-            <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-white'}`}>
+            <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-surface)]' : 'border-gray-200 bg-white'}`}>
               {SWITCHES.map(([key, label]) => (
-                <label key={key} className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                <label key={key} className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-50'}`}>
                   <span>{t(label)}</span>
                   <input
                     type="checkbox"
@@ -286,7 +283,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                 </label>
               ))}
               {SLIDERS.map(([key, label, range]) => (
-                <label key={key} className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                <label key={key} className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-50'}`}>
                   <span>{t(label)}</span>
                   <input
                     type="range"

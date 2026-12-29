@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, protocol, screen, session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -27,6 +27,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const printJobs = new Map(); // id -> html
+const stateBefore = new WeakMap(); // window in full screen -> its state before that
 
 function loadWindowState() {
   try {
@@ -40,6 +41,8 @@ function loadWindowState() {
   }
   return { bounds: DEFAULT_WINDOW, maximized: false };
 }
+
+const getWindowState = win => ({ bounds: win.getNormalBounds(), maximized: win.isMaximized() });
 
 function createWindow() {
   const isFirstWindow = BrowserWindow.getAllWindows().length === 0;
@@ -72,7 +75,7 @@ function createWindow() {
   });
   win.on('close', () => {
     try {
-      writeFileSync(windowStateFile, JSON.stringify({ bounds: win.getNormalBounds(), maximized: win.isMaximized() }));
+      writeFileSync(windowStateFile, JSON.stringify((win.isFullScreen() && stateBefore.get(win)) || getWindowState(win)));
     } catch (error) {
       console.error('Could not store the window position:', error);
     }
@@ -96,6 +99,20 @@ function serveAppFile(request) {
   }
   return net.fetch(pathToFileURL(filePath).toString());
 }
+
+// Full screen hides the title bar, and the page takes its place.
+ipcMain.handle('toggle-full-screen', event => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return;
+  if (!win.isFullScreen()) stateBefore.set(win, getWindowState(win));
+  win.setFullScreen(!win.isFullScreen());
+});
+
+// Windows 11 draws the title bar in the accent color of the window; the theme decides between black and white texts.
+ipcMain.handle('set-title-bar', (event, { color, dark }) => {
+  nativeTheme.themeSource = dark ? 'dark' : 'light';
+  if (process.platform === 'win32') BrowserWindow.fromWebContents(event.sender)?.setAccentColor(String(color));
+});
 
 // Opens the system print dialog for one SVG page at its true physical size.
 ipcMain.handle('print-svg', async (event, { svg, widthMm, heightMm }) => {

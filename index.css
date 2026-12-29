@@ -1,3 +1,24 @@
+/* The menus of the dark theme. utils/uiColors.ts gives these variables other values for a color of the user's choice. */
+:root {
+  --ui-scheme: dark;
+  --ui-panel: #141414;
+  --ui-surface: #1b1b1b;
+  --ui-subtle: #242424;
+  --ui-raised: #323232;
+  --ui-hover: #343434;
+  --ui-border: #3d3d3d;
+  --ui-field-border: #4a4a4a;
+  --ui-divider: #475569;
+  --ui-scroll: #5a5a5a;
+  --ui-scroll-hover: #737373;
+  --ui-text: #f3f4f6;
+  --ui-text-soft: #d4d4d4;
+  --ui-text-muted: #a3a3a3;
+  --ui-placeholder: #737373;
+  --ui-accent-text: #bfdbfe;
+  --ui-danger-text: #fecaca;
+}
+
 html,
 body,
 #root {
@@ -31,27 +52,27 @@ input[type="number"] {
 }
 
 .ui-theme-dark {
-  color: #e5e7eb;
+  color: var(--ui-text);
 }
 
 .ui-theme-dark .bg-white,
 .ui-theme-dark.bg-white {
-  background-color: #141414 !important;
+  background-color: var(--ui-panel) !important;
 }
 
 .ui-theme-dark .bg-gray-50,
 .ui-theme-dark.bg-gray-50 {
-  background-color: #1b1b1b !important;
+  background-color: var(--ui-surface) !important;
 }
 
 .ui-theme-dark .bg-gray-100,
 .ui-theme-dark.bg-gray-100 {
-  background-color: #242424 !important;
+  background-color: var(--ui-subtle) !important;
 }
 
 .ui-theme-dark .bg-gray-200,
 .ui-theme-dark.bg-gray-200 {
-  background-color: #323232 !important;
+  background-color: var(--ui-raised) !important;
 }
 
 .ui-theme-dark .border-gray-100,
@@ -62,7 +83,7 @@ input[type="number"] {
 .ui-theme-dark.border-gray-300,
 .ui-theme-dark .border-gray-400,
 .ui-theme-dark.border-gray-400 {
-  border-color: #3d3d3d !important;
+  border-color: var(--ui-border) !important;
 }
 
 .ui-theme-dark .text-gray-800,
@@ -71,25 +92,26 @@ input[type="number"] {
 .ui-theme-dark.text-gray-700,
 .ui-theme-dark .text-gray-900,
 .ui-theme-dark.text-gray-900 {
-  color: #f3f4f6 !important;
+  color: var(--ui-text) !important;
 }
 
 .ui-theme-dark .text-gray-600,
 .ui-theme-dark.text-gray-600 {
-  color: #d4d4d4 !important;
+  color: var(--ui-text-soft) !important;
 }
 
 .ui-theme-dark .text-gray-500,
 .ui-theme-dark.text-gray-500,
 .ui-theme-dark .text-gray-400,
 .ui-theme-dark.text-gray-400 {
-  color: #a3a3a3 !important;
+  color: var(--ui-text-muted) !important;
 }
 
 .ui-theme-dark .hover\:bg-gray-50:hover,
+.ui-theme-dark .hover\:bg-gray-100:hover,
 .ui-theme-dark .hover\:bg-gray-200:hover,
 .ui-theme-dark .hover\:bg-gray-300:hover {
-  background-color: #343434 !important;
+  background-color: var(--ui-hover) !important;
 }
 
 .ui-theme-dark .bg-blue-50,
@@ -109,20 +131,20 @@ input[type="number"] {
 
 .ui-theme-dark .text-blue-700,
 .ui-theme-dark.text-blue-700 {
-  color: #bfdbfe !important;
+  color: var(--ui-accent-text) !important;
 }
 
 .ui-theme-dark .text-red-700,
 .ui-theme-dark.text-red-700 {
-  color: #fecaca !important;
+  color: var(--ui-danger-text) !important;
 }
 
 .ui-theme-dark input:not([type="range"]):not([type="checkbox"]),
 .ui-theme-dark select,
 .ui-theme-dark textarea {
-  background-color: #141414 !important;
-  color: #f3f4f6 !important;
-  border-color: #4a4a4a !important;
+  background-color: var(--ui-panel) !important;
+  color: var(--ui-text) !important;
+  border-color: var(--ui-field-border) !important;
 }
 
 /* A field inside a frame of its own takes the color of the frame. */
@@ -131,38 +153,117 @@ input[type="number"] {
 }
 
 .ui-theme-dark input[type="number"] {
-  color-scheme: dark;
+  color-scheme: var(--ui-scheme);
 }
 
 .ui-theme-dark input::placeholder,
 .ui-theme-dark textarea::placeholder {
-  color: #737373 !important;
+  color: var(--ui-placeholder) !important;
 }
 
 .ui-theme-dark .menu-panel,
 .ui-theme-dark.menu-panel {
-  background-color: #141414 !important;
-  color: #f3f4f6 !important;
-  border-color: #3d3d3d !important;
+  background-color: var(--ui-panel) !important;
+  color: var(--ui-text) !important;
+  border-color: var(--ui-border) !important;
 }
 
 .ui-theme-dark .menu-surface,
 .ui-theme-dark.menu-surface {
-  background-color: #1b1b1b !important;
-  color: #f3f4f6 !important;
-  border-color: #3d3d3d !important;
+  background-color: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+  border-color: var(--ui-border) !important;
 }
 
 .ui-theme-dark .menu-subtle,
 .ui-theme-dark.menu-subtle {
-  background-color: #242424 !important;
-  color: #e5e7eb !important;
-  border-color: #3d3d3d !important;
+  background-color: var(--ui-subtle) !important;
+  color: var(--ui-text) !important;
+  border-color: var(--ui-border) !important;
 }
 
 .ui-theme-dark .menu-hover:hover,
 .ui-theme-dark.menu-hover:hover {
-  background-color: #343434 !important;
+  background-color: var(--ui-hover) !important;
+}
+
+/* Accents that would not stand out on every color */
+.ui-custom .bg-blue-50.bg-blue-50.bg-blue-50,
+.ui-custom .bg-blue-100.bg-blue-100.bg-blue-100 {
+  background-color: var(--ui-accent-soft) !important;
+}
+
+.ui-custom .bg-red-50.bg-red-50.bg-red-50 {
+  background-color: var(--ui-danger-soft) !important;
+}
+
+.ui-custom .bg-blue-600 {
+  background-color: var(--ui-accent) !important;
+  color: var(--ui-on-accent) !important;
+}
+
+.ui-custom button.bg-blue-600:hover {
+  filter: brightness(1.1);
+}
+
+.ui-custom .text-blue-600,
+.ui-custom .text-indigo-600,
+.ui-custom .text-purple-600,
+.ui-custom .hover\:text-blue-600:hover {
+  color: var(--ui-accent-text) !important;
+}
+
+.ui-custom .text-red-400,
+.ui-custom .text-red-600 {
+  color: var(--ui-danger-text) !important;
+}
+
+.ui-custom .text-amber-500 {
+  color: var(--ui-warning) !important;
+}
+
+.ui-custom .text-emerald-500 {
+  color: var(--ui-good) !important;
+}
+
+.ui-custom input {
+  accent-color: var(--ui-accent) !important;
+}
+
+.ui-custom {
+  scrollbar-color: var(--ui-scroll) transparent;
+}
+
+/* The system draws the arrows of number fields on white or dark gray. These are arrows in the text color without a background. */
+.ui-custom input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+  width: 14px;
+  height: 20px;
+  margin: 0;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 20'%3E%3Cpath d='M3 8 7 3l4 5zM3 12h8l-4 5z'/%3E%3C/svg%3E") center / 14px 20px no-repeat;
+  cursor: default;
+}
+
+/* The color menu lives outside the app's element and has variables of its own. */
+.ui-custom .colorPicker.colorPicker.colorPicker {
+  --panel: var(--ui-panel);
+  --text: var(--ui-text);
+  --frame: var(--ui-border);
+  --grip: var(--ui-subtle);
+  --handle: var(--ui-text-muted);
+  --select: var(--ui-surface);
+  --select-border: var(--ui-field-border);
+  --preview-border: var(--ui-text-muted);
+  --field: var(--ui-surface);
+  --field-border: var(--ui-field-border);
+  --accent: var(--ui-accent);
+}
+
+.ui-custom .colorPicker.colorPicker.colorPicker,
+.ui-custom .colorPicker.colorPicker.colorPicker input,
+.ui-custom .colorPicker.colorPicker.colorPicker select {
+  color-scheme: var(--ui-scheme) !important;
 }
 
 .thin-scrollbar {
@@ -190,17 +291,17 @@ input[type="number"] {
 
 .ui-theme-dark.thin-scrollbar,
 .ui-theme-dark .thin-scrollbar {
-  scrollbar-color: #5a5a5a transparent;
+  scrollbar-color: var(--ui-scroll) transparent;
 }
 
 .ui-theme-dark.thin-scrollbar::-webkit-scrollbar-thumb,
 .ui-theme-dark .thin-scrollbar::-webkit-scrollbar-thumb {
-  background: #5a5a5a;
+  background: var(--ui-scroll);
 }
 
 .ui-theme-dark.thin-scrollbar::-webkit-scrollbar-thumb:hover,
 .ui-theme-dark .thin-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #737373;
+  background: var(--ui-scroll-hover);
 }
 
 .progress-running > div {
