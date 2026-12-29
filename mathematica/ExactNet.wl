@@ -17,6 +17,7 @@ $meetTolerances = {2.*^-3, 1.*^-7}; (* corners this close (edge = 1) are taken t
 $matchTolerance = 1.*^-5;     (* between the drawn polygon and its exact definition *)
 $sameCorner = 3.*^-4;         (* corners this close are one when duplicates are removed *)
 $sameAngle = 1.*^-7;          (* fold angles (radians) this close share one unknown *)
+$copiedAngle = 1.*^-12;       (* fold angles (radians) this close in different bodies are copies of one number *)
 $maxUnknowns = 150;
 $maxRelation = 19;            (* largest integer relation tried *)
 $approximateDigits = 30;      (* precision of coordinates that have no exact form *)
@@ -224,7 +225,10 @@ givenAngles[shape_] := Module[{args = Lookup[shape, "args", {}], values},
 
 (* ---------------- Fold angles ---------------- *)
 
-(* {exact angle in radians, rank}: typed values first, then round ones, then recognized ones. *)
+(* Angles that the corners of some body determine: {drawn number, all digits}, in radians without sign. *)
+$determined = {};
+
+(* {exact angle in radians, rank}: typed values first, then round ones, then recognized ones, then copies from another body. *)
 knownAngle[hinge_] := Module[{degrees = hinge["angle"], exact, r, c},
 	If[StringQ[Lookup[hinge, "exact", None]],
 		exact = exactFromText[hinge["exact"]];
@@ -234,7 +238,7 @@ knownAngle[hinge_] := Module[{degrees = hinge["angle"], exact, r, c},
 	c = recognize[Cos[degrees Degree], 1.*^-11, 2];
 	If[c === $Failed, c = recognize[Cos[degrees Degree]^2, 1.*^-11, 2]; If[c =!= $Failed, c = Sign[Cos[degrees Degree]] Sqrt[c]]];
 	If[c =!= $Failed, Return[{Sign[degrees] ArcCos[c], 3}]];
-	{$Failed, 4}];
+	With[{source = SelectFirst[$determined, Abs[First[#] - Abs[degrees Degree]] < $copiedAngle &]}, If[MissingQ[source], {$Failed, 5}, {Last[source], 4}]]];
 
 meetingCorners[points_, tolerance_] := Module[{all = Join @@ KeyValueMap[Function[{face, list}, MapIndexed[{face, First[#2], N[#1]} &, list]], points], nearest, groups},
 	nearest = Nearest[all[[All, 3]] -> "Index"];
@@ -244,7 +248,7 @@ meetingCorners[points_, tolerance_] := Module[{all = Join @@ KeyValueMap[Functio
 (* Fold angles to full precision. Hinges whose angle nothing determines keep their number and are reported. *)
 solveAngles[polygons_, steps_, root_, hinges_, tolerance_] := Module[
 	{angles, used, classOf, sign, classes, unknowns, start, turnsFor, pointsFor, known, pairs, trivial, residual, jacobian, free, fixed = <||>, x, r, j, h, rows, delta, worst, converged = False, loose},
-	If[steps === {}, Return[<|"points" -> layoutPoints[polygons, steps, root, {}], "loose" -> {}, "closed" -> 0|>]];
+	If[steps === {}, Return[<|"points" -> layoutPoints[polygons, steps, root, {}], "loose" -> {}, "determined" -> {}|>]];
 	used = steps[[All, 5]];
 	angles = hinges[[All, "angle"]] Degree // N;
 	classes = Split[Sort[Abs[angles[[used]]]], #2 - #1 < $sameAngle &];
@@ -294,7 +298,8 @@ solveAngles[polygons_, steps_, root_, hinges_, tolerance_] := Module[
 				x[[rows]] += delta,
 				{12}]]];
 	If[! converged, Return[$Failed]];
-	<|"points" -> pointsFor[x], "loose" -> Pick[Range[Length[hinges]], MemberQ[loose, #] & /@ classOf], "closed" -> Length[pairs]|>];
+	<|"points" -> pointsFor[x], "loose" -> Pick[Range[Length[hinges]], MemberQ[loose, #] & /@ classOf],
+		"determined" -> Table[If[classOf[[k]] == 0 || MemberQ[loose, classOf[[k]]], Nothing, {Abs[angles[[k]]], Abs[x[[classOf[[k]]]]]}], {k, Length[hinges]}]|>];
 
 (* ---------------- Number field ---------------- *)
 
@@ -550,7 +555,15 @@ solveBody[polygons_, exactFaces_, hinges_] := Module[{ids = Keys[polygons], root
 	loose = solution["loose"];
 	exactGroups = connectedGroups[Select[ids, exactFaces[#] &], Select[Delete[hinges, List /@ loose], exactFaces[#["a"]] && exactFaces[#["b"]] &]];
 	main = If[exactGroups === {}, {}, First@MaximalBy[exactGroups, Length]];
-	<|"points" -> solution["points"], "exact" -> main, "loose" -> loose|>];
+	<|"points" -> solution["points"], "exact" -> main, "loose" -> loose, "determined" -> solution["determined"]|>];
+
+(* All bodies. An angle that is loose in one of them may be a copy of one that another determines, also of one that is not exported. *)
+solveBodies[bodies_, others_] := Module[{solve = solveBody @@ # &, solved, loose},
+	solved = solve /@ bodies;
+	loose = Abs[Join @@ MapThread[#1[[3, #2["loose"], "angle"]] &, {bodies, solved}]] Degree;
+	If[loose === {}, Return[solved]];
+	Block[{$determined = Join @@ Lookup[Join[solved, solve /@ Select[others, AnyTrue[Abs[#[[3, All, "angle"]]] Degree, Function[angle, Min[Abs[loose - angle]] < $copiedAngle]] &]], "determined"]},
+		If[$determined === {}, solved, MapThread[If[#2["loose"] === {}, #2, solve[#1]] &, {bodies, solved}]]]];
 
 toAxes[points_, {origin_, axes_}] := (# - origin) . Transpose[axes] & /@ points;
 
@@ -572,11 +585,14 @@ describe[points_, exactIds_, candidates_, hints_, turns_] := Module[{exact = <||
 			Do[exact[id] = formulas[[First[index[N[#]]]]] & /@ points[id], {id, exactIds}]]];
 	{Association@Table[id -> If[KeyExistsQ[exact, id], exact[id], toAxes[points[id], axes]], {id, Keys[points]}], Length[points] - Length[exact]}];
 
-export3D[polygons_, exactFaces_, hinges_, hints_, turns_] := Module[{result = <||>, missing = 0, shift = 0, previous = None, looseHinges = {}, groups = connectedGroups[Keys[polygons], hinges], body, own, points, count, radius},
+(* {polygons, exactFaces, hinges} of every body *)
+splitBodies[polygons_, exactFaces_, hinges_] := {KeyTake[polygons, #], exactFaces, Function[group, Select[hinges, MemberQ[group, #["a"]] &]][#]} & /@ connectedGroups[Keys[polygons], hinges];
+
+export3D[polygons_, exactFaces_, hinges_, others_, hints_, turns_] := Module[{result = <||>, missing = 0, shift = 0, previous = None, looseHinges = {}, groups = splitBodies[polygons, exactFaces, hinges], bodies, body, own, points, count, radius},
+	progress["Solving " <> If[Length[groups] == 1, "the body", ToString[Length[groups]] <> " bodies"]];
+	bodies = solveBodies[groups, others];
 	Do[
-		progress["Solving body " <> ToString[k] <> " of " <> ToString[Length[groups]]];
-		own = Select[hinges, MemberQ[groups[[k]], #["a"]] &];
-		body = solveBody[KeyTake[polygons, groups[[k]]], exactFaces, own];
+		own = groups[[k, 3]]; body = bodies[[k]];
 		looseHinges = Join[looseHinges, own[[body["loose"], "angle"]]];
 		progress["Writing coordinates of body " <> ToString[k] <> " of " <> ToString[Length[groups]]];
 		{points, count} = describe[body["points"], body["exact"], bodyAxes[If[body["exact"] === {}, body["points"], KeyTake[body["points"], body["exact"]]]], hints,
@@ -638,7 +654,7 @@ exportNet[input_, path_] := Module[{vertices, polygonsOut, report},
 	Export[path, {vertices, polygonsOut}, "MX"];
 	report];
 
-exactNet[input_] := Module[{faces = input["faces"], hinges, polygons = <||>, exactFaces = <||>, cache = <||>, places, points, missing, loose, vertices, index, polygonsOut, hints, turns, corners, triangles, planar = input["mode"] === "2d", approximateCount},
+exactNet[input_] := Module[{faces = input["faces"], hinges, polygons = <||>, exactFaces = <||>, cache = <||>, places, points, missing, loose, vertices, index, polygonsOut, hints, turns, corners, triangles, others = {}, planar = input["mode"] === "2d", approximateCount},
 	progress["Reading polygons"];
 	Do[Module[{face = faces[[k]], drawn, key, fitted},
 		drawn = N[face["points"]];
@@ -653,6 +669,7 @@ exactNet[input_] := Module[{faces = input["faces"], hinges, polygons = <||>, exa
 	If[planar, hinges = Select[hinges, ! TrueQ[#["separate"]] &]];
 	(* Only bodies with a chosen face matter. *)
 	With[{ids = Join @@ Select[connectedGroups[Keys[polygons], hinges], IntersectingQ[#, input["chosen"] + 1] &]},
+		If[! planar, others = splitBodies[KeyDrop[polygons, ids], exactFaces, Select[hinges, ! MemberQ[ids, #["a"]] &]]];
 		polygons = KeyTake[polygons, Sort[ids]]; exactFaces = KeyTake[exactFaces, ids];
 		hinges = Select[hinges, MemberQ[ids, #["a"]] &]];
 	hints = fieldHints[Union[Length /@ Values[polygons]]];
@@ -664,7 +681,7 @@ exactNet[input_] := Module[{faces = input["faces"], hinges, polygons = <||>, exa
 			turn = With[{p = Complex @@@ drawn, q = Complex @@@ N[polygons[k]]}, Arg[Conjugate[q - Mean[q]] . (p - Mean[p])]];
 			{t[[1]], t[[2]], t[[3]], t[[3]] + turn, ({t[[1]], t[[2]]} + RotationMatrix[t[[3]]] . #) & /@ drawn}], {k, Keys[polygons]}];
 		export2D[polygons, exactFaces, hinges, places, hints, turns],
-		export3D[polygons, exactFaces, hinges, hints, turns]];
+		export3D[polygons, exactFaces, hinges, others, hints, turns]];
 
 	progress["Saving"];
 	vertices = Join @@ points /@ (input["chosen"] + 1);

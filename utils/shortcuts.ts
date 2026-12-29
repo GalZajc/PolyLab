@@ -18,6 +18,7 @@ export type ShortcutAction =
   | 'magnetTool'
   | 'magnetVertexTool'
   | 'magnetEdgeTool'
+  | 'magnetEqualTool'
   | 'reverseLastMagnet'
   | 'bucketTool'
   | 'lassoTool'
@@ -55,6 +56,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   magnetTool: { key: 'm' },
   magnetVertexTool: { key: 'm', shift: true },
   magnetEdgeTool: { key: 'm', ctrlOrMeta: true },
+  magnetEqualTool: { key: 'm', ctrlOrMeta: true, shift: true },
   reverseLastMagnet: { trigger: 'mouse', mouseButton: 0, clickCount: 2 },
   bucketTool: { key: 'b' },
   lassoTool: { key: 'l', ctrlOrMeta: true },
@@ -83,6 +85,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   magnetTool: 'Magnet Tool',
   magnetVertexTool: 'Magnet Tool: Hinges + Vertices',
   magnetEdgeTool: 'Magnet Tool: Hinges + Edges',
+  magnetEqualTool: 'Magnet Tool: Equal Hinge Angles',
   reverseLastMagnet: 'Reverse Last Magnet Fold',
   bucketTool: 'Bucket Tool',
   lassoTool: 'Lasso Tool',
@@ -98,7 +101,9 @@ export const SHORTCUT_ACTIONS = Object.keys(SHORTCUT_LABELS) as ShortcutAction[]
 export const FIXED_SHORTCUTS: [string, string][] = [
   ['Triangle, Square, ... 9-gon', '3 - 9'],
   ['Rotate Tool: Turn Net', '← / →'],
-  ['Magnet Tool: Confirm Selection', 'Enter']
+  ['Magnet Tool: Confirm Selection', 'Enter'],
+  ['Equal Hinge Angles: All Hinges of a Kind', 'Ctrl + Click'],
+  ['Equal Hinge Angles: Other Shape', '← / →']
 ];
 
 const MODIFIER_KEYS = new Set(['Control', 'Meta', 'Alt', 'Shift']);

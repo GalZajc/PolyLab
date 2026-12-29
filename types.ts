@@ -81,6 +81,9 @@ export interface MagnetEdge {
   edgeIndex: number;
 }
 
+/** An edge that the views show as picked, in its own colour if it has one. */
+export type MarkedEdge = MagnetEdge & { color?: string };
+
 export interface MagnetVertex {
   faceId: string;
   vertexIndex: number;
@@ -88,7 +91,10 @@ export interface MagnetVertex {
 
 export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
 
-export type MagnetMode = 'regular' | 'vertex' | 'edge';
+export type MagnetMode = 'regular' | 'vertex' | 'edge' | 'equal';
+
+/** Two edges or two vertices that a magnet brings together. */
+export type MagnetPair = [MagnetEdge, MagnetEdge] | [MagnetVertex, MagnetVertex];
 
 /** What mathematica/ExactNet.wl says about an exported file, or why there is none. */
 export interface ExactExportReport {

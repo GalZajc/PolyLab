@@ -44,11 +44,11 @@ export function createSourceFromNet(net: PolyNet, faceIds: Set<string>): NetSour
   const graph = build3DCoincidenceGraph(part);
   const joins: MeshJoin[] = [];
   const isUsed = new Set<string>();
-  const join = (a: string, edgeA: number, b: string, edgeB: number, foldAngle: number) => {
+  const join = (a: string, edgeA: number, b: string, edgeB: number, foldAngle: number, exactAngle?: Connection['exactAngle']) => {
     isUsed.add(faceEdgeRefKey(a, edgeA)).add(faceEdgeRefKey(b, edgeB));
-    joins.push({ faceA: indexOf.get(a)!, edgeA, faceB: indexOf.get(b)!, edgeB, foldAngle });
+    joins.push({ faceA: indexOf.get(a)!, edgeA, faceB: indexOf.get(b)!, edgeB, foldAngle, exactAngle });
   };
-  part.connections.forEach(conn => join(conn.faceAId, conn.edgeAIndex, conn.faceBId, conn.edgeBIndex, conn.foldAngle));
+  part.connections.forEach(conn => join(conn.faceAId, conn.edgeAIndex, conn.faceBId, conn.edgeBIndex, conn.foldAngle, conn.exactAngle));
   const normalOf = (id: string) => {
     const m = graph.matrices[id];
     return new THREE.Vector3(m[2], m[6], m[10]);
@@ -194,12 +194,13 @@ function connectFaces(
   const prefix = createPrefix();
   const connections: Connection[] = [];
   const connect = (index: number, separate: boolean) => {
-    const { faceA, edgeA, faceB, edgeB, foldAngle } = joins[index];
+    const { faceA, edgeA, faceB, edgeB, foldAngle, exactAngle } = joins[index];
     connections.push({
       id: `${prefix}-c${index}`,
       faceAId: faces[faceA].id, edgeAIndex: edgeA,
       faceBId: faces[faceB].id, edgeBIndex: edgeB,
       foldAngle,
+      exactAngle,
       ...(separate ? { separate: true } : {})
     });
   };

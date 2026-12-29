@@ -6,7 +6,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 - Build nets from regular polygons, custom irregular polygons, supported triangle inputs, and Catalan solid face presets.
 - Edit in both 2D and 3D, with linked selection and tool parity across views.
-- Use rotate, link, reflect, lasso, bucket, and three magnet modes for folding and gluing constraints.
+- Use rotate, link, reflect, lasso, bucket, and four magnet modes for folding and gluing constraints.
 - Link separate nets into one body: they stay apart in 2D and in print, and fold together in 3D.
 - Import meshes, check and repair them, and unfold them into as few nets without overlaps as can be found, or into more nets that get larger on the page.
 - Preview advanced magnet constructions with circle/intersection guides in 3D.
@@ -37,6 +37,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - `Shift+M`: magnet by two hinges and two vertices.
 - `Ctrl+M`: magnet by two hinges and two target edges.
 - With either of them, press `Enter` after the first hinge to turn only that one. All other folds stay as they are.
+- `Ctrl+Shift+M`: magnet for hinges with equal angles, see below.
 - Double left click by default: reverse the last magnet fold.
 
 All shortcuts are remappable in the Settings menu.
@@ -52,11 +53,22 @@ All shortcuts are remappable in the Settings menu.
 
 Files can also be dropped anywhere on the window.
 
+## Magnet for Equal Hinge Angles
+
+It finds the angles of many hinges at once, without helper faces: the hinges of a group all turn by the same unknown angle.
+
+1. Click the hinges that share an angle. `Ctrl` + click marks every hinge between the same two kinds of faces. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
+2. Press `Enter` once more when there are no more groups.
+3. Click two edges or two vertices that have to meet; the small menu switches between them. 3D shows the resulting shape. `←` and `→` show the other possible shapes, `Enter` applies the shown one.
+4. If an angle is still free, the message says so. Pick another pair; there can be any number of them.
+
+Groups may run over several bodies, so an angle found on one also folds the others. The method is in `utils/equalAngles.ts`, with its parameters at the top.
+
 ## Exact Coordinates
 
 **Exact MX** in the export dialog needs Mathematica, which runs hidden and only during the export. The file holds vertices and polygons, read with `{v, f} = Import["poly_net_3d.mx"]`.
 
-- Predefined polygons are exact by themselves. Fold angles that close corners, such as those from the magnet tools, are worked out exactly.
+- Predefined polygons are exact by themselves. Fold angles that close corners, such as those from the magnet tools, are worked out exactly. An angle copied to another hinge stays exact, also on another net as long as the original is on the canvas.
 - Number fields accept fractions, roots and Mathematica expressions, such as `1/2`, `sqrt(3)` or `ArcCos[1/3]/Degree`.
 - **Mathematica** in the calculator opens a new notebook in `user-data/expressions`. Every `Ctrl+S` there sends the value of the last expression to PolyLab.
 - What has no exact form, such as an angle set by the slider, is written to 30 digits, and the dialog says how many vertices are affected.

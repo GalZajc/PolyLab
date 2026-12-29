@@ -61,7 +61,7 @@ export function getEdgeLength(vertices: Point2D[], edgeIndex: number): number {
   return Math.sqrt((end.x - start.x) ** 2 + (end.y - start.y) ** 2);
 }
 
-function getPolygonSignedArea(vertices: Point2D[]): number {
+export function getPolygonSignedArea(vertices: Point2D[]): number {
   if (vertices.length < 3) return 0;
   let area = 0;
   for (let index = 0; index < vertices.length; index += 1) {
@@ -3015,7 +3015,7 @@ interface HingeStep {
 }
 
 /** Finds the hinges between the root and a face, the nearest to the root first, or null for a face of another body. */
-function createHingeFinder(net: PolyNet, rootId: string): (faceId: string) => HingeStep[] | null {
+export function createHingeFinder(net: PolyNet, rootId: string): (faceId: string) => HingeStep[] | null {
   const { byFace } = getConnectionIndex(net);
   const steps = new Map<string, HingeStep | null>([[rootId, null]]);
   for (const [faceId] of steps) {

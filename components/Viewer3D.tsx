@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { PolyNet, PlacedFace, MagnetEdge, MagnetVertex, ToolName } from '../types';
+import { PolyNet, PlacedFace, MagnetVertex, MarkedEdge, ToolName } from '../types';
 import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 
@@ -38,11 +38,11 @@ interface Viewer3DProps {
   onClearSelection?: () => void;
   rootId?: string;
   activeTool: ToolName;
-  selectedMagnetEdges?: MagnetEdge[];
+  selectedMagnetEdges?: MarkedEdge[];
   selectedMagnetVertices?: MagnetVertex[];
   /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
   picksMagnetVertices?: boolean;
-  onMagnetSelect?: (faceId: string, edgeIdx: number) => void;
+  onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
   /** The edge picked first with a link tool, in this view or in 2D. */
   linkSource?: { faceId: string; edgeIndex: number } | null;
   onPickLinkEdge?: (edge: { faceId: string; edgeIndex: number }) => void;
@@ -745,24 +745,20 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
      return edges;
   }, [net, layout]);
 
-  const isEdgeSelected = (id: string, faceId: string, edgeIdx: number, isConn: boolean) => {
-      if (isLinking) return linkSource?.faceId === faceId && linkSource.edgeIndex === edgeIdx;
-      if (activeTool === 'magnet' && selectedMagnetEdges) {
-          // Magnet edge IDs are faceId:edgeIdx
-          // If this is a shared edge (isConn=true), 'id' is the connId.
-          // We need to check if *any* face/edge pair associated with this conn is in magnet selection.
-          if (isConn) {
-             const conn = selectedMagnetEdges.length > 0 ? getConnectionForFaceEdge(net, faceId, edgeIdx) : null;
-             if (conn) {
-                 return selectedMagnetEdges.some(e => 
-                     (e.faceId === conn.faceAId && e.edgeIndex === conn.edgeAIndex) ||
-                     (e.faceId === conn.faceBId && e.edgeIndex === conn.edgeBIndex)
-                 );
-             }
-          }
-          return selectedMagnetEdges.some(e => `${e.faceId}:${e.edgeIndex}` === id);
-      }
-      return isConn && selectedConnIds.has(id);
+  const magnetMarks = useMemo(() => {
+    const marks = new Map<string, string>();
+    selectedMagnetEdges?.forEach(({ faceId, edgeIndex, color = '#0ea5e9' }) => {
+      // A hinge is drawn once for both of its faces.
+      const key = getConnectionForFaceEdge(net, faceId, edgeIndex)?.id ?? `${faceId}:${edgeIndex}`;
+      if (!marks.has(key)) marks.set(key, color);
+    });
+    return marks;
+  }, [net, selectedMagnetEdges]);
+
+  const getEdgeMark = (id: string, faceId: string, edgeIdx: number, isConn: boolean): string | undefined => {
+      if (isLinking) return linkSource?.faceId === faceId && linkSource.edgeIndex === edgeIdx ? '#9333ea' : undefined;
+      if (activeTool === 'magnet') return magnetMarks.get(id);
+      return isConn && selectedConnIds.has(id) ? '#dc2626' : undefined;
   };
 
   const isEdgeHovered = (faceId: string, edgeIdx: number, isConn: boolean) => {
@@ -832,7 +828,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       if (picksMagnetVertices) return;
       event.stopPropagation();
       if (activeTool === 'magnet' && onMagnetSelect) {
-        onMagnetSelect(faceId, edgeIndex);
+        onMagnetSelect(faceId, edgeIndex, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
       } else if (isLinking) {
         onPickLinkEdge?.({ faceId, edgeIndex });
       } else if (activeTool === 'select' && connId) {
@@ -918,7 +914,9 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                  />
                );
             })}
-            {interactiveEdges.map(e => (
+            {interactiveEdges.map(e => {
+              const mark = getEdgeMark(e.id, e.faceId, e.edgeIdx, e.isConnection);
+              return (
               <EdgeMesh 
                 key={e.id} 
                 start={e.start} 
@@ -926,14 +924,15 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 faceId={e.faceId}
                 edgeIndex={e.edgeIdx}
                 connId={e.connId}
-                isSelected={isEdgeSelected(e.id, e.faceId, e.edgeIdx, e.isConnection)}
+                isSelected={mark !== undefined}
                 isHovered={isEdgeHovered(e.faceId, e.edgeIdx, e.isConnection)}
                 interactive={!picksMagnetVertices}
                 onHover={handlers.hoverEdge}
                 onClick={handlers.clickEdge}
-                selectedColor={activeTool === 'magnet' ? '#0ea5e9' : isLinking ? '#9333ea' : '#dc2626'}
+                selectedColor={mark}
               />
-            ))}
+              );
+            })}
             {picksMagnetVertices && magnetVertexEntries.map(vertex => (
               <VertexMesh
                 key={vertex.key}

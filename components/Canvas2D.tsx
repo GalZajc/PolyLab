@@ -1,8 +1,8 @@
 
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetVertex, ToolName } from '../types';
+import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetVertex, MarkedEdge, ToolName } from '../types';
 import { 
-  getShapeDefinition, createTransform2D, applyTransform2D, 
+  EPSILON, getShapeDefinition, createTransform2D, applyTransform2D,
   getEdgeWorldPoints, calculateSnap, vecLen, vecSub, getFaceCentroid, isPointInRect, isPointInPolygon,
   vecAdd, distPointToSegment, matMul3, invert3, edgesHaveMatchingLength, applyFaceColorOverride, getConnectionForFaceEdge
 } from '../utils/math';
@@ -27,13 +27,13 @@ interface Canvas2DProps {
   onPickLinkEdge: (edge: { faceId: string; edgeIndex: number } | null) => void;
   onFlipSelection: (ids: Set<string>) => void;
   onBucketPickFace?: (faceId: string) => void;
-  onMagnetSelect?: (faceId: string, edgeIdx: number) => void;
+  onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
   onMagnetSelectVertex?: (faceId: string, vertexIdx: number) => void;
   onRequestSelectTool?: () => void;
   onRequestPivotFace?: (faceId: string) => void;
   /** Shows the net of the face in the 3D view. */
   onShowFaceIn3D?: (faceId: string) => void;
-  selectedMagnetEdges?: MagnetEdge[];
+  selectedMagnetEdges?: MarkedEdge[];
   selectedMagnetVertices?: MagnetVertex[];
   /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
   picksMagnetVertices?: boolean;
@@ -226,19 +226,23 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   };
 
   const getClickedVertex = (worldPos: Point2D) => {
-    const clickTolerance = Math.max(6, 14 / zoom);
+    // The nearest one, because vertices that have to meet often lie close together.
+    let nearest: MagnetVertex | null = null;
+    let nearestDistance = Math.max(6, 14 / zoom);
     const faces = Object.values(net.faces) as PlacedFace[];
     for (let faceIndex = faces.length - 1; faceIndex >= 0; faceIndex -= 1) {
       const face = faces[faceIndex];
       const tx = createTransform2D(face.transform.x, face.transform.y, face.transform.rotation);
       for (let vertexIndex = 0; vertexIndex < face.def.vertices.length; vertexIndex += 1) {
         const worldVertex = applyTransform2D(tx, face.def.vertices[vertexIndex]);
-        if (Math.hypot(worldVertex.x - worldPos.x, worldVertex.y - worldPos.y) <= clickTolerance) {
-          return { faceId: face.id, vertexIndex };
+        const distance = Math.hypot(worldVertex.x - worldPos.x, worldVertex.y - worldPos.y);
+        if (distance < nearestDistance - EPSILON) {
+          nearest = { faceId: face.id, vertexIndex };
+          nearestDistance = distance;
         }
       }
     }
-    return null;
+    return nearest;
   };
 
   const handleSelectMouseDown = (worldPos: Point2D, isMulti: boolean) => {
@@ -368,6 +372,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                     faceBId: idMap.get(c.faceBId)!,
                     edgeBIndex: c.edgeBIndex,
                     foldAngle: c.foldAngle,
+                    exactAngle: c.exactAngle,
                     ...(c.separate ? { separate: true } : {})
                  });
              }
@@ -422,7 +427,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         return;
       }
       if (e.button === 0 && hoveredEdge) {
-        onMagnetSelect?.(hoveredEdge.faceId, hoveredEdge.edgeIndex);
+        onMagnetSelect?.(hoveredEdge.faceId, hoveredEdge.edgeIndex, isMulti);
         return;
       }
       if (e.button === 0) {
@@ -708,7 +713,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
       add(conn.faceAId, conn.edgeAIndex, '#dc2626', 4); // Red
       add(conn.faceBId, conn.edgeBIndex, '#dc2626', 4);
     });
-    selectedMagnetEdges?.forEach(edge => addWithLinked(edge, '#0ea5e9', 4)); // Cyan
+    selectedMagnetEdges?.forEach(edge => addWithLinked(edge, edge.color || '#0ea5e9', 4)); // Cyan
     if (hoveredEdge) addWithLinked(hoveredEdge, '#f59e0b', 3); // Orange
     if (linkSource) add(linkSource.faceId, linkSource.edgeIndex, '#9333ea', 4); // Purple
     return marks;

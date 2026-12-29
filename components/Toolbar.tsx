@@ -343,7 +343,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const magnetModeOptions: { mode: MagnetMode; title: string; shortcutAction: ShortcutAction }[] = [
     { mode: 'regular', title: 'Regular Magnet', shortcutAction: 'magnetTool' },
     { mode: 'vertex', title: 'Hinges + Vertices', shortcutAction: 'magnetVertexTool' },
-    { mode: 'edge', title: 'Hinges + Edges', shortcutAction: 'magnetEdgeTool' }
+    { mode: 'edge', title: 'Hinges + Edges', shortcutAction: 'magnetEdgeTool' },
+    { mode: 'equal', title: 'Equal Hinge Angles', shortcutAction: 'magnetEqualTool' }
   ];
 
   const linkOptions: { tool: 'link' | 'linkNets'; title: string; shortcutAction: ShortcutAction }[] = [
@@ -450,7 +451,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ChevronDown size={9} />
           </button>
           {showMagnetMenu && (
-            <MenuPanel className={`top-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
+            <MenuPanel className={`top-0 w-64 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Magnet Modes</div>
               <div className="space-y-1">
                 {magnetModeOptions.map(option => (

@@ -1,5 +1,6 @@
 // Turns raw polygons into a clean surface: corners welded, faces consistently oriented outwards, flat neighbours merged.
 import * as THREE from 'three';
+import type { Connection } from '../types';
 import type { RawMesh } from './meshFiles';
 
 // ---- Parameters ----
@@ -17,6 +18,7 @@ export interface MeshJoin {
   faceB: number;
   edgeB: number;
   foldAngle: number;
+  exactAngle?: Connection['exactAngle'];
 }
 
 export interface PreparedMesh {
