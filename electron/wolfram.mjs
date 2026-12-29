@@ -88,7 +88,7 @@ export function registerWolfram({ rootDir, dataDir }) {
         return { error: messages.length > 0 ? `Mathematica stopped: ${messages[0].slice(0, 200)}` : 'The export was stopped.' };
       }
       copyFileSync(`${base}.mx`, filePath);
-      return { ...report, file: path.basename(filePath) };
+      return { ...report, file: filePath };
     } catch (error) {
       return { error: String(error?.message ?? error) };
     } finally {

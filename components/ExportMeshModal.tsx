@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, LoaderCircle, X } from 'lucide-react';
 import { ExactExportReport } from '../types';
 import { count, t, translateMessage } from '../utils/i18n';
+import { CopyButton } from './CopyButton';
 
 export interface MeshExportOptions {
   exportMode: '2d' | '3d';
@@ -20,6 +21,12 @@ interface ExportMeshModalProps {
 }
 
 const STOPPING = 'Stopping';
+
+/** Mathematica input that reads the exported file and draws it. */
+const getImportCode = (file: string, mode: '2d' | '3d') => `{v,f}=Import@"${file.replace(/[\\"]/g, '\\$&')}"
+${mode === '3d'
+    ? 'Show[\n\tGraphics3D@{Cyan,Polygon[v[[#]]&/@f]},\n\tLighting->"Neutral"\n]'
+    : 'Graphics@{Cyan,EdgeForm@Black,Polygon[v[[#]]&/@f]}'}`;
 
 function describeReport(report: ExactExportReport): string {
   if (report.error) return translateMessage(report.error);
@@ -51,7 +58,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
   const [deduplicateVertices, setDeduplicateVertices] = useState(false);
   const [triangulate, setTriangulate] = useState(false);
   const [progress, setProgress] = useState<string | null>(null); // while Mathematica works
-  const [report, setReport] = useState<ExactExportReport | null>(null);
+  const [report, setReport] = useState<(ExactExportReport & { mode: '2d' | '3d' }) | null>(null);
 
   useEffect(() => {
     const stopListening = window.polylab.onExportExactProgress(text => setProgress(current => current === null || current === STOPPING ? current : text));
@@ -66,7 +73,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
     setProgress('Starting Mathematica');
     const result = await onExportExact({ exportMode, deduplicateVertices, triangulate });
     setProgress(null);
-    setReport(result);
+    setReport(result && { ...result, mode: exportMode });
   };
 
   const cancel = () => {
@@ -82,7 +89,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
 
   return (
     <div className={`absolute inset-0 z-[80] flex items-center justify-center bg-black/30 ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
-      <div className="menu-panel w-[32rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl">
+      <div className="menu-panel flex max-h-[calc(100vh-2rem)] w-[32rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl">
         <div className="menu-subtle rounded-t-2xl flex items-center justify-between border-b border-gray-200 px-5 py-4">
           <div>
             <div className="text-base font-semibold text-gray-800">{t('Export Mesh')}</div>
@@ -95,7 +102,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-3 px-5 py-4">
+        <div className="thin-scrollbar min-h-0 space-y-3 overflow-y-auto px-5 py-4">
           <div className="menu-surface rounded-lg border border-gray-200 bg-gray-50 p-1">
             <div className="grid grid-cols-2 gap-1">
               <button
@@ -142,12 +149,17 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
           {report && (
             <div className={`rounded-lg px-3 py-2 text-xs ${report.error ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'}`}>
               <div>{describeReport(report)}</div>
-              {!report.error && <code className="mt-1 block select-text break-all">{`{v, f} = Import["${report.file}"]`}</code>}
+              {!report.error && report.file && (
+                <div className="mt-2 flex items-start gap-2">
+                  <pre className="min-w-0 flex-1 select-text whitespace-pre-wrap break-all font-mono [tab-size:4]">{getImportCode(report.file, report.mode)}</pre>
+                  <CopyButton getText={() => getImportCode(report.file!, report.mode)} title={t('Copy')} className="hover:bg-blue-500/20" />
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-4">
+        <div className="flex shrink-0 justify-end gap-2 border-t border-gray-200 px-5 py-4">
           <button type="button" onClick={cancel} className="menu-hover rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">
             {t('Cancel')}
           </button>

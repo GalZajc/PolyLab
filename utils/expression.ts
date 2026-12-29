@@ -54,9 +54,14 @@ const knownResults = new Map<string, number>();
 export function acceptResult(text: string, value: number, isAngle: boolean): string {
   const exact = isAngle && looksLikeRadians(text) ? `(${text})/Degree` : text;
   const inField = exact === text ? value : value * 180 / Math.PI;
-  const parsed = evaluateExact(exact);
-  if (!parsed || Math.abs(parsed.value - inField) > 1e-9 * Math.max(1, Math.abs(inField))) knownResults.set(exact, inField);
+  rememberResult(exact, inField);
   return exact;
+}
+
+/** Makes a formula readable in every field, also one that only Mathematica understands. */
+export function rememberResult(text: string, value: number) {
+  const parsed = evaluateExact(text);
+  if (!parsed || Math.abs(parsed.value - value) > 1e-9 * Math.max(1, Math.abs(value))) knownResults.set(text, value);
 }
 
 /** Trigonometry counts in radians. With inDegrees sin(30) means degrees, while Sin[...] stays as in Mathematica. */

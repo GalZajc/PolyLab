@@ -6,6 +6,7 @@ export interface OtherSettings {
   showMagnetGuides: boolean;
   backgroundClickExitsTool: boolean;
   hideRegularPolygonButtons: boolean;
+  hide3DButton: boolean;
   /** Radii of the marks in 3D, where an ordinary edge is 60 long. */
   edgeMarkRadius: number;
   vertexMarkRadius: number;
@@ -18,6 +19,7 @@ export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
   showMagnetGuides: true,
   backgroundClickExitsTool: false,
   hideRegularPolygonButtons: false,
+  hide3DButton: false,
   edgeMarkRadius: 1.5,
   vertexMarkRadius: 5,
   marksThroughFaces: false,

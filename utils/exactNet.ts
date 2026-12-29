@@ -24,7 +24,7 @@ const BUILDER_TYPES: Record<string, ExactShape['kind']> = {
   'sym-pentagon-': 'house'
 };
 /** The typed expression, if the angle is still the same or was only turned around by a reflection. */
-function getExactAngle({ exactAngle, foldAngle }: Connection): string | undefined {
+export function getExactAngle({ exactAngle, foldAngle }: Connection): string | undefined {
   if (!exactAngle || Math.abs(exactAngle.value) !== Math.abs(foldAngle)) return undefined;
   return exactAngle.value === foldAngle ? exactAngle.text : `-(${exactAngle.text})`;
 }
@@ -44,6 +44,9 @@ function describeShape({ type, exact, vertices }: FaceDefinition): ShapeDescript
   }
   return { kind: 'points' };
 }
+
+/** False for a polygon known only by its corners. */
+export const hasExactShape = (def: FaceDefinition) => describeShape(def).kind !== 'points';
 
 export function createExactNetInput(
   net: PolyNet,

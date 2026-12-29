@@ -36,6 +36,7 @@ function parseCssColor(color) {
  * @param {object} settings
  * @param {string} [settings.color] any CSS color
  * @param {boolean} [settings.alpha] false hides the A row and keeps the color opaque
+ * @param {'dark' | 'light'} [settings.theme] the theme of the app's menus
  * @param {'hsv' | 'rgb'} [settings.mode]
  * @param {boolean} [settings.normalized] numbers 0–1 instead of 0–255
  * @param {{ mode: string, units: string }} [settings.labels] tooltips in the app's language
@@ -44,12 +45,14 @@ function parseCssColor(color) {
  * @param {(options: { mode: 'hsv' | 'rgb', normalized: boolean }) => void} [settings.onOptions] store these between uses
  * @param {() => void} [settings.onClose] Escape inside the menu
  */
-export function createColorPicker({ color = '#ffffff', alpha = true, mode = 'hsv', normalized = false, labels = { mode: 'Color space', units: 'Units' }, onChange, onCommit, onOptions, onClose } = {}) {
+export function createColorPicker({ color = '#ffffff', alpha = true, theme = 'dark', mode = 'hsv', normalized = false, labels = { mode: 'Color space', units: 'Units' }, onChange, onCommit, onOptions, onClose } = {}) {
   const state = { h: 0, s: 0, v: 1, a: 1, mode, normalized };
   let controls = [], dirty = false;
 
   const root = document.createElement('div');
   root.className = 'colorPicker';
+  const setTheme = next => { root.classList.toggle('colorPicker-light', next === 'light'); };
+  setTheme(theme);
   root.innerHTML = `<div class="colorPicker-grip"></div><div class="colorPicker-main">
     <div class="colorPicker-options">
       <select data-id="mode"><option value="hsv">HSVA</option><option value="rgb">RGBA</option></select>
@@ -186,6 +189,7 @@ export function createColorPicker({ color = '#ffffff', alpha = true, mode = 'hsv
     /** Append to <body> with the top left corner at x, y (kept inside the window). */
     open(x, y) { document.body.append(root); place(x, y); },
     setColor,
+    setTheme,
     destroy() { removeEventListener('resize', keepVisible); root.remove(); }
   };
 }

@@ -125,6 +125,11 @@ input[type="number"] {
   border-color: #4a4a4a !important;
 }
 
+/* A field inside a frame of its own takes the color of the frame. */
+.ui-theme-dark input.plain-field.plain-field:not([type="range"]) {
+  background-color: transparent !important;
+}
+
 .ui-theme-dark input[type="number"] {
   color-scheme: dark;
 }

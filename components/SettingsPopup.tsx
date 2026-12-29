@@ -22,6 +22,7 @@ const SWITCHES = [
   ['showMagnetGuides', 'Show Magnet Circles Preview And Require Enter'],
   ['backgroundClickExitsTool', 'Background Click Exits Active Tool'],
   ['hideRegularPolygonButtons', 'Hide Regular 3/4/5/6-Gon Buttons'],
+  ['hide3DButton', 'Hide The Button For The 3D View'],
   ['marksThroughFaces', 'Show 3D Marks Through Faces'],
   ['pivotInCentroid', 'Keep The 3D Pivot In The Centroid Of The Net']
 ] as const;
@@ -304,6 +305,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
       {customColorTarget && (
         <ColorPickerPopup
           key={customColorTarget}
+          uiTheme={uiTheme}
           color={customThemeColors[customColorTarget]}
           alpha={false}
           onChange={color => onCustomThemeColorChange(customColorTarget, color)}

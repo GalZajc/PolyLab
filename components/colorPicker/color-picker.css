@@ -1,18 +1,21 @@
-/* Always dark, whatever the app's theme. Selectors are doubled so app-wide input/select resets do not win. */
-.colorPicker{position:fixed;z-index:1000;width:230px;overflow:hidden;color-scheme:dark;font:11px/normal Arial,Helvetica,sans-serif;background:#1e1e1e;color:#ddd;border-radius:8px;box-shadow:0 0 0 1px #484848,0 6px 22px #0008;user-select:none}
-.colorPicker,.colorPicker *{box-sizing:border-box}
+/* Dark, or light with .colorPicker-light. Selectors are doubled so app-wide input/select resets do not win. */
+.colorPicker{--panel:#1e1e1e;--text:#ddd;--frame:#484848;--grip:#292929;--handle:#777;--select:#303030;--select-border:#666;--preview-border:#888;--field:#292929;--field-border:#555;--accent:#87d8ff;--shadow:#0008;color-scheme:dark}
 .colorPicker input,.colorPicker select{color-scheme:dark!important}
-.colorPicker .colorPicker-grip{height:14px;background:#292929;border-bottom:1px solid #484848;cursor:move;touch-action:none}
-.colorPicker .colorPicker-grip::after{content:'';display:block;margin:auto;width:26px;height:2px;position:relative;top:6px;background:#777;border-radius:2px}
+.colorPicker.colorPicker-light{--panel:#fff;--text:#374151;--frame:#d1d5db;--grip:#f3f4f6;--handle:#9ca3af;--select:#f9fafb;--select-border:#d1d5db;--preview-border:#9ca3af;--field:#f9fafb;--field-border:#d1d5db;--accent:#2563eb;--shadow:#0003;color-scheme:light}
+.colorPicker.colorPicker-light input,.colorPicker.colorPicker-light select{color-scheme:light!important}
+.colorPicker{position:fixed;z-index:1000;width:230px;overflow:hidden;font:11px/normal Arial,Helvetica,sans-serif;background:var(--panel);color:var(--text);border-radius:8px;box-shadow:0 0 0 1px var(--frame),0 6px 22px var(--shadow);user-select:none}
+.colorPicker,.colorPicker *{box-sizing:border-box}
+.colorPicker .colorPicker-grip{height:14px;background:var(--grip);border-bottom:1px solid var(--frame);cursor:move;touch-action:none}
+.colorPicker .colorPicker-grip::after{content:'';display:block;margin:auto;width:26px;height:2px;position:relative;top:6px;background:var(--handle);border-radius:2px}
 .colorPicker .colorPicker-main{display:flow-root;padding:7px}
 .colorPicker .colorPicker-options{display:flex;gap:7px;align-items:center}
-.colorPicker .colorPicker-options select{font:inherit;color:inherit;background-color:#303030;border:1px solid #666;border-radius:4px;padding:3px 5px;margin:0;cursor:pointer;outline:none;box-shadow:none}
+.colorPicker .colorPicker-options select{font:inherit;color:inherit;background-color:var(--select);border:1px solid var(--select-border);border-radius:4px;padding:3px 5px;margin:0;cursor:pointer;outline:none;box-shadow:none}
 .colorPicker .colorPicker-options select:hover{filter:brightness(1.15)}
-.colorPicker .colorPicker-preview{width:24px;height:22px;border:1px solid #888;border-radius:4px;margin-left:auto}
+.colorPicker .colorPicker-preview{width:24px;height:22px;border:1px solid var(--preview-border);border-radius:4px;margin-left:auto}
 /* Not the plain system crosshair: Windows draws it by inverting the background, so it vanishes on mid gray. */
 .colorPicker .colorPicker-wheel{display:block;width:180px;height:180px;max-width:none;margin:10px auto;touch-action:none;cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25'%3E%3Cpath d='M12.5 1v9M12.5 15v9M1 12.5h9M15 12.5h9' stroke='white' stroke-width='3' stroke-linecap='square'/%3E%3Cpath d='M12.5 1v9M12.5 15v9M1 12.5h9M15 12.5h9M12 12.5h1' stroke='black'/%3E%3C/svg%3E") 12 12, crosshair}
 .colorPicker .colorPicker-row{display:flex;gap:7px;align-items:center;margin:6px 0}
 .colorPicker .colorPicker-row span{width:12px;flex:none}
-.colorPicker .colorPicker-row input[type=range]{width:0;flex:1;min-width:0;margin:0;padding:0;accent-color:#87d8ff;cursor:pointer}
-.colorPicker .colorPicker-row input[type=number]{width:56px;height:26px;margin:0;padding:2px;font:10px/normal Arial,Helvetica,sans-serif;color:inherit;background:#292929;border:1px solid #555;border-radius:4px;outline:none;box-shadow:none;user-select:text}
+.colorPicker .colorPicker-row input[type=range]{width:0;flex:1;min-width:0;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
+.colorPicker .colorPicker-row input[type=number]{width:56px;height:26px;margin:0;padding:2px;font:10px/normal Arial,Helvetica,sans-serif;color:inherit;background:var(--field);border:1px solid var(--field-border);border-radius:4px;outline:none;box-shadow:none;user-select:text}
 .colorPicker .colorPicker-row input[type=number]::-webkit-inner-spin-button{height:20px;margin:0;opacity:1}

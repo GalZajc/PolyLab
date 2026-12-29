@@ -71,7 +71,7 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit,
       onChange={handleChange}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
-      className={`outline-none bg-transparent font-mono text-sm text-right w-full ${className} ${error ? 'text-red-500' : 'text-gray-700'}`}
+      className={`plain-field outline-none bg-transparent font-mono text-sm ${className} ${error ? 'text-red-500' : 'text-gray-700'}`}
     />
   );
 };

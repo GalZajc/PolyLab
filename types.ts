@@ -101,7 +101,7 @@ export type MagnetPair = [MagnetEdge, MagnetEdge] | [MagnetVertex, MagnetVertex]
 /** What mathematica/ExactNet.wl says about an exported file, or why there is none. */
 export interface ExactExportReport {
   error?: string;
-  file?: string;
+  file?: string; // full path
   vertices?: number;
   polygons?: number;
   /** Vertices written as decimals, because no formula was found. */

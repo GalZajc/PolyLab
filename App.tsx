@@ -5,6 +5,7 @@ import { Toolbar } from './components/Toolbar';
 import { Canvas2D } from './components/Canvas2D';
 import { Viewer3D } from './components/Viewer3D';
 import { MathInput } from './components/MathInput';
+import { CopyAngleButton } from './components/CopyAngleButton';
 import { CalculatorPopup } from './components/CalculatorPopup';
 import { PrintModal } from './components/PrintModal';
 import { ColorPickerPopup } from './components/ColorPickerPopup';
@@ -1970,10 +1971,10 @@ const App: React.FC = () => {
         onOtherSettingChange={handleOtherSettingChange}
       />
       
-      <div className="flex-1 flex flex-col relative">
-        <div className={`absolute top-4 right-4 z-20 flex gap-2 ${themes.ui === 'dark' ? 'ui-theme-dark' : ''}`}>
+      <div className="min-w-0 flex-1 flex flex-col relative">
+        {!otherSettings.hide3DButton && <div className={`absolute top-4 right-4 z-20 flex gap-2 ${themes.ui === 'dark' ? 'ui-theme-dark' : ''}`}>
              <button onClick={(e) => { (e.currentTarget as HTMLButtonElement).blur(); handleToggle3D(); }}
-               className={`flex items-center gap-2 px-3 py-2 rounded shadow-sm border text-sm font-medium transition-colors ${
+               className={`group relative flex items-center gap-2 px-3 py-2 rounded shadow-sm border text-sm font-medium transition-colors ${
                  show3D
                    ? 'bg-blue-600 text-white border-blue-700'
                    : themes.ui === 'dark'
@@ -1981,8 +1982,11 @@ const App: React.FC = () => {
                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
                }`}>
                <Cuboid size={16} /> {t(show3D ? 'Hide 3D' : 'Show 3D')}
+               <span className="pointer-events-none absolute right-0 top-full mt-2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white opacity-0 shadow-lg group-hover:opacity-100">
+                 {formatShortcut(shortcuts.toggle3D)}
+               </span>
              </button>
-        </div>
+        </div>}
 
         {activeTool !== 'select' && (
           <div className="absolute top-4 left-4 z-20 bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium pointer-events-none">
@@ -2084,7 +2088,7 @@ const App: React.FC = () => {
         </div>
 
         {showBottomBar && (
-          <div className={`h-14 border-t flex items-center px-4 shadow-[0_-2px_10px_rgba(0,0,0,0.05)] z-20 justify-between shrink-0 ${themes.ui === 'dark' ? 'ui-theme-dark bg-[#141414] border-[#3d3d3d] text-gray-100' : 'bg-white border-gray-200'}`}>
+          <div className={`h-14 border-t flex items-center overflow-hidden px-4 shadow-[0_-2px_10px_rgba(0,0,0,0.05)] z-20 justify-between shrink-0 ${themes.ui === 'dark' ? 'ui-theme-dark bg-[#141414] border-[#3d3d3d] text-gray-100' : 'bg-white border-gray-200'}`}>
             <div className="flex items-center gap-6">
               {selectedConnIds.size > 0 && activeTool === 'select' ? (
                 <>
@@ -2103,7 +2107,7 @@ const App: React.FC = () => {
                             value={displayFoldAngle}
                             onChange={handleFoldChange}
                             onCommit={handleFoldCommit}
-                            className="w-52 bg-transparent text-right font-mono text-sm"
+                            className="w-44"
                           />
                           <span className="text-xs text-gray-500 ml-1 mr-2">{t('deg')}</span>
                           <button 
@@ -2113,6 +2117,7 @@ const App: React.FC = () => {
                           >
                             <Calculator size={14} />
                           </button>
+                          {displayedConnection && <CopyAngleButton net={net} connection={displayedConnection} />}
                       </div>
                    </div>
                 </>
@@ -2133,7 +2138,7 @@ const App: React.FC = () => {
                             value={currentRotationDeg}
                             onChange={handleRotateAbs}
                             onCommit={handleCommitRotation}
-                            className="w-28 bg-transparent text-right font-mono text-sm"
+                            className="w-44"
                          />
                          <span className="text-xs text-gray-500 ml-1">{t('deg')}</span>
                       </div>
@@ -2183,6 +2188,7 @@ const App: React.FC = () => {
       {activeTool === 'bucket' && (
         <div className="absolute left-12 top-[8.5rem] z-40">
           <ColorPickerPopup
+            uiTheme={themes.ui}
             color={bucketTargetFaceId ? net.faces[bucketTargetFaceId]?.def.color : undefined}
             onChange={previewBucketColor}
             onCommit={commitBucketColor}

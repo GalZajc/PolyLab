@@ -4,6 +4,7 @@ import { createColorPicker } from './colorPicker/color-picker.js';
 import './colorPicker/color-picker.css';
 
 interface ColorPickerPopupProps {
+  uiTheme: 'light' | 'dark';
   color?: string;
   alpha?: boolean;
   onChange: (cssColor: string) => void;
@@ -34,6 +35,7 @@ export const ColorPickerPopup: React.FC<ColorPickerPopupProps> = props => {
       ...loadOptions(),
       color: propsRef.current.color,
       alpha: propsRef.current.alpha,
+      theme: propsRef.current.uiTheme,
       labels: { mode: t('Color space'), units: t('Units') },
       onChange: color => propsRef.current.onChange(color),
       onCommit: () => propsRef.current.onCommit?.(),
@@ -49,6 +51,8 @@ export const ColorPickerPopup: React.FC<ColorPickerPopupProps> = props => {
   useEffect(() => {
     if (props.color) pickerRef.current?.setColor(props.color);
   }, [props.color]);
+
+  useEffect(() => { pickerRef.current?.setTheme(props.uiTheme); }, [props.uiTheme]);
 
   return <span ref={markerRef} className="absolute left-full top-0 ml-2" />;
 };
