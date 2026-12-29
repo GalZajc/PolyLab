@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Connection } from '../types';
 import type { RawMesh } from './meshFiles';
+import { t } from './i18n';
 
 // ---- Parameters ----
 export const MAX_FACES = 20000;
@@ -40,16 +41,15 @@ export interface PreparedMesh {
   notes: string[];
 }
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const edgeKey = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /** PolyLab's own polygon exports keep their faces; triangles from other programs are better merged. */
 export const suggestMerge = (raw: RawMesh) => !(raw.native && raw.polygons.some(polygon => polygon.length > 3));
 
 export function prepareMesh(raw: RawMesh, mergeCoplanar: boolean): PreparedMesh {
-  if (raw.polygons.length === 0) throw new Error('This file contains no faces.');
+  if (raw.polygons.length === 0) throw new Error(t('This file contains no faces.'));
   if (raw.polygons.length > MAX_FACES) {
-    throw new Error(`This model has ${raw.polygons.length} faces. PolyLab takes at most ${MAX_FACES}, simplify it first.`);
+    throw new Error(t('This model has {n} faces. PolyLab takes at most {most}, simplify it first.', { n: raw.polygons.length, most: MAX_FACES }));
   }
   const notes: string[] = [];
 
@@ -59,11 +59,11 @@ export function prepareMesh(raw: RawMesh, mergeCoplanar: boolean): PreparedMesh 
   const used = new Set(raw.polygons.flat());
   used.forEach(index => {
     const point = rawPoints[index];
-    if (!point || !Number.isFinite(point.x + point.y + point.z)) throw new Error('This file refers to points that do not exist.');
+    if (!point || !Number.isFinite(point.x + point.y + point.z)) throw new Error(t('This file refers to points that do not exist.'));
     box.expandByPoint(point);
   });
   const size = box.getSize(new THREE.Vector3()).length();
-  if (!(size > 0)) throw new Error('This model has no size.');
+  if (!(size > 0)) throw new Error(t('This model has no size.'));
   const tolerance = size * WELD_TOLERANCE;
   const { points, indexOf } = weld(rawPoints, used, tolerance);
 
@@ -85,19 +85,19 @@ export function prepareMesh(raw: RawMesh, mergeCoplanar: boolean): PreparedMesh 
       colors.push(raw.colors?.[face]);
     });
   });
-  if (polygons.length === 0) throw new Error('All faces in this file have zero area.');
-  if (degenerate) notes.push(`${plural(degenerate, 'face')} without area removed.`);
-  if (bent) notes.push(`${plural(bent, 'bent polygon')} split into triangles.`);
+  if (polygons.length === 0) throw new Error(t('All faces in this file have zero area.'));
+  if (degenerate) notes.push(t('Faces without area removed: {n}.', { n: degenerate }));
+  if (bent) notes.push(t('Bent polygons split into triangles: {n}.', { n: bent }));
 
   const repeated = findRepeatedFaces(polygons);
-  if (repeated.walls) notes.push(`${plural(repeated.walls, 'inner wall')} between touching bodies removed.`);
-  if (repeated.copies) notes.push(`${plural(repeated.copies, 'duplicate face')} removed.`);
+  if (repeated.walls) notes.push(t('Inner walls between touching bodies removed: {n}.', { n: repeated.walls }));
+  if (repeated.copies) notes.push(t('Duplicate faces removed: {n}.', { n: repeated.copies }));
   polygons = polygons.filter((_, i) => !repeated.remove.has(i));
   colors = colors.filter((_, i) => !repeated.remove.has(i));
 
   const isFlat = isFlatModel(polygons, points, tolerance);
   const stitched = stitchOpenEdges(polygons, points, tolerance);
-  if (stitched) notes.push(`${plural(stitched, 'open edge')} matched to corners lying on them.`);
+  if (stitched) notes.push(t('Open edges matched to corners lying on them: {n}.', { n: stitched }));
 
   // A flat export has to keep facing the same way as PolyLab's canvas.
   const flatFront = !isFlat ? null : raw.native ? new THREE.Vector3(0, 0, -1) : getNormal(polygons[0], points);
@@ -106,21 +106,21 @@ export function prepareMesh(raw: RawMesh, mergeCoplanar: boolean): PreparedMesh 
   let bodyOf = oriented.bodyOf;
   if (oriented.turned && !isFlat) {
     notes.push(oriented.turned === polygons.length
-      ? 'The model was inside out and has been turned.'
-      : `${plural(oriented.turned, 'face')} turned to face outwards like the rest.`);
+      ? t('The model was inside out and has been turned.')
+      : t('Faces turned to face outwards like the rest: {n}.', { n: oriented.turned }));
   }
 
   if (mergeCoplanar && !isFlat) {
     const merged = mergeFlatNeighbours(polygons, colors, bodyOf, points, tolerance, size * COPLANAR_HEIGHT);
     if (merged.polygons.length < polygons.length) {
-      notes.push(`${polygons.length} faces merged into ${merged.polygons.length} flat polygons.`);
+      notes.push(t('{n} faces merged into {m} flat polygons.', { n: polygons.length, m: merged.polygons.length }));
     }
     ({ polygons, colors, bodyOf } = merged);
   }
 
   const edges = pairEdges(polygons, bodyOf);
-  if (edges.open && !isFlat) notes.push(`${plural(edges.open, 'edge')} open: the surface is not closed.`);
-  if (edges.crowded) notes.push(`${plural(edges.crowded, 'edge')} shared by more than two faces will be cut.`);
+  if (edges.open && !isFlat) notes.push(t('The surface is not closed. Open edges: {n}.', { n: edges.open }));
+  if (edges.crowded) notes.push(t('Edges shared by more than two faces will be cut: {n}.', { n: edges.crowded }));
 
   // Scale to PolyLab's units
   const lengths = new Map<string, number>();

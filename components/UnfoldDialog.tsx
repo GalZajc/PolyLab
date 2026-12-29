@@ -3,12 +3,11 @@ import { Check, X } from 'lucide-react';
 import { PolyNet } from '../types';
 import { createNet, createUnfoldProblem, getBounds, getCorners, NetSource } from '../utils/meshToNet';
 import { EXTRA_NETS, NetSearch, NetSearchStatus } from '../utils/unfoldSearch';
+import { count, t } from '../utils/i18n';
 
 // ---- Parameters ----
 const PAGE = { name: 'A4', width: 190, height: 277, gap: 4 }; // mm, inside the usual margins, with room for glue tabs
 const INTERNAL_EDGE = 60;
-
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 interface UnfoldDialogProps {
   uiTheme: 'light' | 'dark';
@@ -60,9 +59,9 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
   const layout = status?.layout ?? null;
   const usableNet = readyNet ?? net;
 
-  let progress = 'Unfolding…';
-  if (status?.phase === 'fewest' && status.solution) progress = `${plural(status.solution.netCount, 'net')} so far, looking for fewer…`;
-  if (status?.phase === 'compact' || status?.phase === 'pack') progress = 'Fitting the nets to the page…';
+  let progress = t('Unfolding…');
+  if (status?.phase === 'fewest' && status.solution) progress = t('{nets} so far, looking for fewer…', { nets: count(status.solution.netCount, 'net') });
+  if (status?.phase === 'compact' || status?.phase === 'pack') progress = t('Fitting the nets to the page…');
 
   return (
     <div className={`absolute inset-0 z-[80] flex items-center justify-center bg-black/30 ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
@@ -72,7 +71,7 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
             <div className="text-base font-semibold text-gray-800">{title}</div>
             <div className="text-xs text-gray-500">{subtitle}</div>
           </div>
-          <button type="button" onClick={onClose} className="ml-3 text-gray-400 hover:text-gray-600" aria-label={`Close ${title}`}>
+          <button type="button" onClick={onClose} className="ml-3 text-gray-400 hover:text-gray-600" aria-label={t('Close')}>
             <X size={18} />
           </button>
         </div>
@@ -94,7 +93,7 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
                     max={maxLevel}
                     step={1}
                     value={level}
-                    aria-label="Number of nets"
+                    aria-label={t('Number of nets')}
                     onChange={event => {
                       const next = Number(event.target.value);
                       setLevel(next);
@@ -103,14 +102,14 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
                     className="w-full accent-blue-600"
                   />
                   <div className="flex justify-between text-xs text-gray-500">
-                    <span>Fewest nets</span>
-                    <span>More nets, larger on the page</span>
+                    <span>{t('Fewest nets')}</span>
+                    <span>{t('More nets, larger on the page')}</span>
                   </div>
                 </div>
               )}
               {layout && (
                 <div className="text-sm font-medium text-gray-700">
-                  {plural(layout.netCount, 'net')} · edge length up to {(layout.scale * INTERNAL_EDGE / 10).toFixed(2)} cm on {PAGE.name}
+                  {t('{nets} · edge length up to {length} cm on {page}', { nets: count(layout.netCount, 'net'), length: (layout.scale * INTERNAL_EDGE / 10).toFixed(2), page: PAGE.name })}
                 </div>
               )}
               {isSearching && (
@@ -128,7 +127,7 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
 
         <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-4">
           <button type="button" onClick={onClose} className="menu-hover rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             type="button"
@@ -137,7 +136,7 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             <Check size={16} />
-            {isSearching && solution ? `Use ${plural(solution.netCount, 'Net')} Now` : actionLabel}
+            {isSearching && solution ? t('Use {nets} Now', { nets: count(solution.netCount, 'Net') }) : actionLabel}
           </button>
         </div>
       </div>

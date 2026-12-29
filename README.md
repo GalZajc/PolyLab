@@ -26,8 +26,8 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 - `Esc`: return to normal selection / cancel current tool.
 - `R`: rotate selected face component.
-- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well.
-- `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click a face of another net in 2D to pick its edge in 3D.
+- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well. If the second edge does not fit, the first one stays picked.
+- `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click the middle of a face of another net in 2D to show that net and pick its edge in 3D.
 - `Alt+L`: show every group of linked nets in its own color.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
@@ -59,8 +59,8 @@ It finds the angles of many hinges at once, without helper faces: the hinges of 
 
 1. Click the hinges that share an angle. `Ctrl` + click marks every hinge between the same two kinds of faces. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
 2. Press `Enter` once more when there are no more groups.
-3. Click two edges or two vertices that have to meet; the small menu switches between them. 3D shows the resulting shape. `←` and `→` show the other possible shapes, `Enter` applies the shown one.
-4. If an angle is still free, the message says so. Pick another pair; there can be any number of them.
+3. Click two edges or two vertices that have to meet; the small menu switches between them. As soon as they determine all the angles, the net folds, without `Enter`. `←` and `→` switch to the other possible shapes; one undo takes the whole fold back.
+4. If an angle is still free, nothing folds yet and the message says so. Pick another pair; there can be any number of them.
 
 Groups may run over several bodies, so an angle found on one also folds the others. The method is in `utils/equalAngles.ts`, with its parameters at the top.
 
@@ -101,11 +101,15 @@ The mesh export dialog supports:
 
 Current settings include:
 
+- Language of the interface: Slovenian or English, chosen with the flags at the top.
 - Remappable keyboard and mouse shortcuts.
 - Light/dark/custom appearance for menus, 2D canvas, 3D background, and print paper preview.
 - Magnet preview guides toggle.
 - Optional background-click tool exit behavior.
 - Option to hide the regular `3/4/5/6` polygon quick buttons.
+- Thickness of marked edges and size of marked vertices in 3D, for all tools.
+- Option to show these marks through the faces; otherwise faces in front cover them.
+- Option to keep the 3D pivot in the centroid of the net. A pivot picked by middle click then lasts until the net changes.
 
 ## Run Locally
 

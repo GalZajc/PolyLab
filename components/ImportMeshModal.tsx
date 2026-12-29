@@ -4,6 +4,7 @@ import { PolyNet } from '../types';
 import { findMissingFile, MESH_EXTENSIONS, RawMesh, readMeshFiles } from '../utils/meshFiles';
 import { PreparedMesh, prepareMesh, suggestMerge } from '../utils/meshPrepare';
 import { createFlatNet, createSourceFromMesh } from '../utils/meshToNet';
+import { count, t } from '../utils/i18n';
 import { UnfoldDialog } from './UnfoldDialog';
 
 interface ImportMeshModalProps {
@@ -15,7 +16,6 @@ interface ImportMeshModalProps {
 }
 
 const isCsv = (file: File) => file.name.toLowerCase().endsWith('.csv');
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const nextFrame = () => new Promise(resolve => setTimeout(resolve, 30));
 
 export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files, onFilesChange, onClose, onImport }) => {
@@ -60,7 +60,7 @@ export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files
         }
       } catch (error) {
         console.error(error);
-        if (current) setMessage((error as Error).message || 'This file could not be read.');
+        if (current) setMessage((error as Error).message || t('This file could not be read.'));
       }
       if (current) setIsReading(false);
     })();
@@ -78,18 +78,18 @@ export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files
   const flatNet = useMemo(() => (mesh?.isFlat ? createFlatNet(mesh) : null), [mesh]);
 
   const summary = mesh && [
-    plural(mesh.polygons.length, 'face'),
-    plural(mesh.vertexCount, 'vertex', 'vertices'),
-    mesh.isFlat ? 'flat net' : mesh.isClosed ? 'closed surface' : 'open surface',
-    ...(mesh.bodyCount > 1 ? [`${mesh.bodyCount} separate bodies`] : [])
+    count(mesh.polygons.length, 'face'),
+    count(mesh.vertexCount, 'vertex'),
+    t(mesh.isFlat ? 'flat net' : mesh.isClosed ? 'closed surface' : 'open surface'),
+    ...(mesh.bodyCount > 1 ? [t('{n} separate bodies', { n: mesh.bodyCount })] : [])
   ].join(' · ');
 
   return (
     <UnfoldDialog
       uiTheme={uiTheme}
-      title="Import Mesh"
-      subtitle="STL, OBJ, OFF, PLY, 3MF, AMF, GLB, DAE, FBX, 3DS, WRL, VTK, or the two CSV files from Export Mesh."
-      actionLabel="Import"
+      title={t('Import Mesh')}
+      subtitle={t('STL, OBJ, OFF, PLY, 3MF, AMF, GLB, DAE, FBX, 3DS, WRL, VTK, or the two CSV files from Export Mesh.')}
+      actionLabel={t('Import')}
       source={source}
       readyNet={flatNet}
       onClose={onClose}
@@ -101,7 +101,7 @@ export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files
         className="menu-surface menu-hover flex w-full items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-60"
       >
         <FolderOpen size={16} className="shrink-0" />
-        <span className="min-w-0 break-words">{files.length > 0 ? files.map(file => file.name).join(', ') : 'Choose files, or drop them on the window'}</span>
+        <span className="min-w-0 break-words">{files.length > 0 ? files.map(file => file.name).join(', ') : t('Choose files, or drop them on the window')}</span>
       </button>
       <input
         ref={inputRef}
@@ -116,7 +116,7 @@ export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files
       />
 
       {message && <div className="text-sm text-red-600">{message}</div>}
-      {isReading && <div className="text-sm text-gray-500">Reading and checking…</div>}
+      {isReading && <div className="text-sm text-gray-500">{t('Reading and checking…')}</div>}
 
       {mesh && !isReading && (
         <div className="space-y-1 text-xs text-gray-500">
@@ -127,7 +127,7 @@ export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files
 
       {raw && !mesh?.isFlat && (
         <label className="menu-surface flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-          <span>Merge coplanar faces</span>
+          <span>{t('Merge coplanar faces')}</span>
           <input
             type="checkbox"
             checked={mergeCoplanar}

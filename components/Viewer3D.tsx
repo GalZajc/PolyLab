@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -65,11 +65,30 @@ interface Viewer3DProps {
   faceColors?: Map<string, string> | null;
   /** Moves the camera back until the whole body is visible, once per nonce. */
   fitRequest?: { nonce: number } | null;
+  /** Radii of the marks of all tools, where an ordinary edge is 60 long. */
+  edgeMarkRadius: number;
+  vertexMarkRadius: number;
+  /** Shows the marks also where a face covers them. */
+  marksThroughFaces: boolean;
+  /** Moves the camera with the centroid of the body whenever its shape changes. */
+  pivotInCentroid: boolean;
 }
 
 const FIELD_OF_VIEW = 45;
-const EDGE_MARK_RADIUS = 1.5; // the marks of all tools, where an ordinary edge is 60 long
-const EDGE_PICK_RADIUS = 3;
+const EDGE_PICK_RADIUS = 3; // where an ordinary edge is 60 long
+const VERTEX_PICK_RADIUS = 5;
+const CANDIDATE_PICK_RADIUS = 3.2;
+const CANDIDATE_SIZE = 0.64; // of the magnet's points, relative to marked vertices
+const HOVERED_CANDIDATE_SIZE = 0.96;
+
+const MarkStyleContext = React.createContext({ edgeRadius: 1.5, vertexRadius: 5, throughFaces: false });
+
+const MarkMaterial: React.FC<{ color?: string; opacity?: number }> = ({ color, opacity = 1 }) => {
+  const { throughFaces } = useContext(MarkStyleContext);
+  return throughFaces
+    ? <meshBasicMaterial key="through" color={color} transparent opacity={opacity} depthWrite={false} depthTest={false} />
+    : <meshBasicMaterial key="covered" color={color} />;
+};
 
 function normalizeFaceColor(color: string): { color: string; opacity: number; transparent: boolean; depthWrite: boolean } {
   if (typeof document === 'undefined') {
@@ -162,7 +181,8 @@ const FaceMesh = React.memo<{
           }
         }}
         onPointerUp={(e: any) => {
-          if (e.nativeEvent.button === 1 && !pointerStateRef.current?.moved) {
+          // A drag that began elsewhere and ends on this face is no click.
+          if (e.nativeEvent.button === 1 && pointerStateRef.current && !pointerStateRef.current.moved) {
             e.stopPropagation();
             onMiddleClick?.(face.id);
           }
@@ -217,6 +237,7 @@ const EdgeMesh = React.memo<{
   selectedColor?: string
 }>(({ start, end, isSelected, isHovered, faceId, edgeIndex, connId, onClick, onHover, interactive = true, color, selectedColor = "#dc2626" }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const { edgeRadius } = useContext(MarkStyleContext);
   const curve = useMemo(() => new THREE.LineCurve3(new THREE.Vector3(start.x, start.y, start.z), new THREE.Vector3(end.x, end.y, end.z)), [start, end]);
   
   // Determine color: Custom override > Selected (Red) > Hovered (Orange) > Default (Black/Invisible)
@@ -278,8 +299,8 @@ const EdgeMesh = React.memo<{
        <meshBasicMaterial visible={false} />
        {isVisible && (
          <mesh renderOrder={4} raycast={() => null}>
-           <tubeGeometry args={[curve, 1, EDGE_MARK_RADIUS, 12, false]} />
-           <meshBasicMaterial color={finalColor} transparent opacity={0.8} depthWrite={false} depthTest={false} />
+           <tubeGeometry args={[curve, 1, edgeRadius, 12, false]} />
+           <MarkMaterial color={finalColor} opacity={0.8} />
          </mesh>
        )}
     </mesh>
@@ -295,11 +316,11 @@ const VertexMesh: React.FC<{
   onClick: () => void;
 }> = ({ position, isSelected, isHovered, renderOrder = 5, onHover, onClick }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const { vertexRadius } = useContext(MarkStyleContext);
 
   return (
     <mesh
       position={[position.x, position.y, position.z]}
-      renderOrder={renderOrder}
       onPointerOver={(e: any) => {
         e.stopPropagation();
         onHover(true);
@@ -333,8 +354,12 @@ const VertexMesh: React.FC<{
         pointerStateRef.current = null;
       }}
     >
-      <sphereGeometry args={[5, 14, 14]} />
-      <meshBasicMaterial color={isSelected ? '#0ea5e9' : isHovered ? '#f59e0b' : '#ffffff'} depthWrite={false} depthTest={false} />
+      <sphereGeometry args={[Math.max(VERTEX_PICK_RADIUS, vertexRadius), 14, 14]} />
+      <meshBasicMaterial visible={false} />
+      <mesh renderOrder={renderOrder} raycast={() => null}>
+        <sphereGeometry args={[vertexRadius, 14, 14]} />
+        <MarkMaterial color={isSelected ? '#0ea5e9' : isHovered ? '#f59e0b' : '#ffffff'} />
+      </mesh>
     </mesh>
   );
 };
@@ -384,10 +409,11 @@ const MagnetCandidatePoint: React.FC<{
   isHovered?: boolean;
   onHover?: (hovering: boolean) => void;
   onClick?: () => void;
-}> = ({ position, color, isHovered = false, onHover, onClick }) => (
+}> = ({ position, color, isHovered = false, onHover, onClick }) => {
+  const radius = useContext(MarkStyleContext).vertexRadius * (isHovered ? HOVERED_CANDIDATE_SIZE : CANDIDATE_SIZE);
+  return (
   <mesh
     position={[position.x, position.y, position.z]}
-    renderOrder={8}
     onPointerOver={(event: any) => {
       event.stopPropagation();
       onHover?.(true);
@@ -401,10 +427,15 @@ const MagnetCandidatePoint: React.FC<{
       onClick?.();
     }}
   >
-    <sphereGeometry args={[isHovered ? 4.8 : 3.2, 14, 14]} />
-    <meshBasicMaterial color={color} depthWrite={false} />
+    <sphereGeometry args={[Math.max(CANDIDATE_PICK_RADIUS, radius), 14, 14]} />
+    <meshBasicMaterial visible={false} />
+    <mesh renderOrder={8} raycast={() => null}>
+      <sphereGeometry args={[radius, 14, 14]} />
+      <MarkMaterial color={color} />
+    </mesh>
   </mesh>
-);
+  );
+};
 
 const PivotOverlay: React.FC<{
   controlsRef: React.RefObject<any>;
@@ -455,16 +486,41 @@ const PlanViewCamera: React.FC<{
   return null;
 };
 
+// The centroid of all faces together, each weighted by its area.
+function getSurfaceCentroid(items: ReturnType<typeof compute3DLayout>['items']): THREE.Vector3 | null {
+  const sum = new THREE.Vector3();
+  let total = 0;
+  items.forEach(({ face, matrix }) => {
+    if (!face) return;
+    const { vertices } = face.def;
+    let [area, x, y] = [0, 0, 0];
+    vertices.forEach((a, index) => {
+      const b = vertices[(index + 1) % vertices.length];
+      const cross = a.x * b.y - b.x * a.y;
+      area += cross / 2;
+      x += (a.x + b.x) * cross / 6;
+      y += (a.y + b.y) * cross / 6;
+    });
+    if (Math.abs(area) < 1e-9) return;
+    const center = applyMatrix4({ x: x / area, y: y / area, z: 0 }, matrix);
+    sum.addScaledVector(new THREE.Vector3(center.x, center.y, center.z), Math.abs(area));
+    total += Math.abs(area);
+  });
+  return total > 0 ? sum.divideScalar(total) : null;
+}
+
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection,
   activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
-  backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest
+  backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
+  edgeMarkRadius, vertexMarkRadius, marksThroughFaces, pivotInCentroid
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
+  const [controls, setControls] = React.useState<any>(null); // they appear only after the first render
   const hasOrbitedRef = useRef(false);
   const pivotTargetsByRootRef = useRef<Record<string, THREE.Vector3>>({});
   const lastStoredTargetRef = useRef<THREE.Vector3 | null>(null);
@@ -512,9 +568,16 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     return new THREE.Vector3(sum.x / centers.length, sum.y / centers.length, sum.z / centers.length);
   }, [faceCenters]);
 
+  const markStyle = useMemo(() => ({ edgeRadius: edgeMarkRadius, vertexRadius: vertexMarkRadius, throughFaces: marksThroughFaces }), [edgeMarkRadius, marksThroughFaces, vertexMarkRadius]);
+
+  // The middle of the whole surface, null when the pivot does not follow it.
+  const centroid = useMemo(() => (pivotInCentroid ? getSurfaceCentroid(layout.items) : null), [layout.items, pivotInCentroid]);
+
   useEffect(() => {
     if (!controlsRef.current || !rootId) return;
-    const savedTarget = pivotTargetsByRootRef.current[rootId] || defaultPivotTarget;
+    const savedTarget = centroid || pivotTargetsByRootRef.current[rootId] || defaultPivotTarget;
+    // Moving the camera along keeps the direction of view, so the body only shifts to the middle.
+    if (centroid) controlsRef.current.object.position.add(centroid.clone().sub(controlsRef.current.target));
     controlsRef.current.target.copy(savedTarget);
     if (controlsRef.current.target0?.copy) {
       controlsRef.current.target0.copy(savedTarget);
@@ -522,12 +585,14 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     controlsRef.current.update?.();
     lastStoredTargetRef.current = savedTarget.clone();
     pivotTargetsByRootRef.current[rootId] = savedTarget.clone();
-  }, [defaultPivotTarget, rootId]);
+  }, [centroid, controls, defaultPivotTarget, rootId]);
 
+  const answeredPivotRef = useRef<number | null>(null);
   useEffect(() => {
     if (!pivotRequest || pivotRequest.faceId === '' || !controlsRef.current) return;
     const center = faceCenters[pivotRequest.faceId];
-    if (!center) return;
+    if (!center || (pivotInCentroid && answeredPivotRef.current === pivotRequest.nonce)) return;
+    answeredPivotRef.current = pivotRequest.nonce;
     controlsRef.current.target.set(center.x, center.y, center.z);
     if (controlsRef.current.target0?.copy) {
       controlsRef.current.target0.copy(controlsRef.current.target);
@@ -537,7 +602,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       pivotTargetsByRootRef.current[rootId] = controlsRef.current.target.clone();
       lastStoredTargetRef.current = controlsRef.current.target.clone();
     }
-  }, [faceCenters, pivotRequest, rootId]);
+  }, [faceCenters, pivotInCentroid, pivotRequest, rootId]);
 
   // The camera distance from which everything around the pivot is visible.
   const getFitDistance = (controls: any) => {
@@ -608,6 +673,16 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     };
     patchedControlsRef.current = controls;
   }, []);
+
+  const attachControls = useCallback((instance: any) => {
+    controlsRef.current = instance;
+    if (instance) {
+      patchControls(instance);
+      setControls(instance);
+    } else {
+      restoreControlsRef.current?.();
+    }
+  }, [patchControls]);
 
   useEffect(() => () => restoreControlsRef.current?.(), []);
 
@@ -876,14 +951,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
         <pointLight position={[200, -200, -200]} intensity={1} />
         <pointLight position={[-200, 200, -100]} intensity={0.5} />
         <TrackballControls
-          ref={instance => {
-            controlsRef.current = instance;
-            if (instance) {
-              patchControls(instance);
-            } else {
-              restoreControlsRef.current?.();
-            }
-          }}
+          ref={attachControls}
           makeDefault
           staticMoving
           rotateSpeed={4}
@@ -896,6 +964,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
           rootRotation={(rootId && net.faces[rootId]?.transform.rotation) || 0}
         />
         <PivotOverlay controlsRef={controlsRef} active={isPanning} />
+        <MarkStyleContext.Provider value={markStyle}>
         <group>
             {layout.items.map(item => {
                if (!item.face) return null;
@@ -977,6 +1046,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
               </group>
             ))}
         </group>
+        </MarkStyleContext.Provider>
       </Canvas>
     </div>
   );

@@ -29,6 +29,8 @@ import { MenuPanel } from './MenuPanel';
 import { ShapeBuilderPopup } from './ShapeBuilderPopup';
 import { SettingsPopup } from './SettingsPopup';
 import { ShortcutAction, ShortcutDefinition } from '../utils/shortcuts';
+import { OtherSettings } from '../utils/settings';
+import { t, TextKey } from '../utils/i18n';
 
 interface ToolbarProps {
   activeShape: ShapeType | null;
@@ -68,12 +70,8 @@ interface ToolbarProps {
     printPaper: string;
   };
   onCustomThemeColorChange: (key: 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
-  otherSettings: {
-    showMagnetGuides: boolean;
-    backgroundClickExitsTool: boolean;
-    hideRegularPolygonButtons: boolean;
-  };
-  onOtherSettingChange: (key: 'showMagnetGuides' | 'backgroundClickExitsTool' | 'hideRegularPolygonButtons', value: boolean) => void;
+  otherSettings: OtherSettings;
+  onOtherSettingChange: <K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => void;
 }
 
 const DefinitionIcon: React.FC<{ definition: FaceDefinition; className?: string }> = ({ definition, className }) => {
@@ -324,11 +322,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     closeMenus();
   };
 
-  const withShortcut = (title: string, action?: ShortcutAction) =>
-    action ? `${title} (${shortcutTitles[action]})` : title;
+  const withShortcut = (title: TextKey, action?: ShortcutAction) =>
+    action ? `${t(title)} (${shortcutTitles[action]})` : t(title);
 
-  const withFixedShortcut = (title: string, label?: string) =>
-    label ? `${title} (${label})` : title;
+  const withFixedShortcut = (title: TextKey, label?: string) =>
+    label ? `${t(title)} (${label})` : t(title);
 
   const handleToolButtonClick = (tool: ToolName) => {
     if (activeTool === tool) {
@@ -340,14 +338,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     onSelectTool(tool);
   };
 
-  const magnetModeOptions: { mode: MagnetMode; title: string; shortcutAction: ShortcutAction }[] = [
+  const magnetModeOptions: { mode: MagnetMode; title: TextKey; shortcutAction: ShortcutAction }[] = [
     { mode: 'regular', title: 'Regular Magnet', shortcutAction: 'magnetTool' },
     { mode: 'vertex', title: 'Hinges + Vertices', shortcutAction: 'magnetVertexTool' },
     { mode: 'edge', title: 'Hinges + Edges', shortcutAction: 'magnetEdgeTool' },
     { mode: 'equal', title: 'Equal Hinge Angles', shortcutAction: 'magnetEqualTool' }
   ];
 
-  const linkOptions: { tool: 'link' | 'linkNets'; title: string; shortcutAction: ShortcutAction }[] = [
+  const linkOptions: { tool: 'link' | 'linkNets'; title: TextKey; shortcutAction: ShortcutAction }[] = [
     { tool: 'link', title: 'Glue Nets', shortcutAction: 'linkTool' },
     { tool: 'linkNets', title: 'Link, Separate in 2D', shortcutAction: 'linkNetsTool' }
   ];
@@ -395,13 +393,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               setShowLinkMenu(shouldOpen);
             }}
             className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
-            aria-label="Open Link Modes"
+            aria-label={t('Open Link Modes')}
           >
             <ChevronDown size={9} />
           </button>
           {showLinkMenu && (
             <MenuPanel className={`top-0 w-60 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
-              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Link Modes</div>
+              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Link Modes')}</div>
               <div className="space-y-1">
                 {linkOptions.map(option => (
                   <button
@@ -415,7 +413,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                       linkTool === option.tool ? 'bg-blue-100 text-blue-700' : 'menu-hover text-gray-700 hover:bg-gray-100'
                     }`}
                   >
-                    <span>{option.title}</span>
+                    <span>{t(option.title)}</span>
                     <span className="text-[11px] text-gray-500">{shortcutTitles[option.shortcutAction]}</span>
                   </button>
                 ))}
@@ -446,13 +444,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               setShowMagnetMenu(shouldOpen);
             }}
             className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
-            aria-label="Open Magnet Modes"
+            aria-label={t('Open Magnet Modes')}
           >
             <ChevronDown size={9} />
           </button>
           {showMagnetMenu && (
             <MenuPanel className={`top-0 w-64 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
-              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Magnet Modes</div>
+              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Magnet Modes')}</div>
               <div className="space-y-1">
                 {magnetModeOptions.map(option => (
                   <button
@@ -466,7 +464,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                       magnetMode === option.mode ? 'bg-blue-100 text-blue-700' : 'menu-hover text-gray-700 hover:bg-gray-100'
                     }`}
                   >
-                    <span>{option.title}</span>
+                    <span>{t(option.title)}</span>
                     <span className="text-[11px] text-gray-500">{shortcutTitles[option.shortcutAction]}</span>
                   </button>
                 ))}
@@ -502,7 +500,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           {showNgonInput && (
             <MenuPanel className={`top-0 w-48 rounded-lg border p-3 shadow-xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-700">Sides (3-50)</span>
+                <span className="text-xs font-bold text-gray-700">{t('Sides (3-50)')}</span>
                 <button onClick={() => setShowNgonInput(false)} className="text-gray-400 hover:text-gray-600">
                   <X size={14} />
                 </button>
@@ -523,7 +521,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   onKeyDown={event => event.key === 'Enter' && submitNgon()}
                 />
                 <button onClick={submitNgon} className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700">
-                  OK
+                  {t('OK')}
                 </button>
               </div>
             </MenuPanel>
@@ -533,7 +531,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         {previewDefinitions.triangle && (
           <ShapeButton
             type="triangle-builder"
-            title="Arbitrary Triangle"
+            title={t('Arbitrary Triangle')}
             active={false}
             onClick={event => {
               closeMenus();
@@ -546,7 +544,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         {previewDefinitions.kite && (
           <ShapeButton
             type="kite-builder"
-            title="Deltoid / Kite"
+            title={t('Deltoid / Kite')}
             active={false}
             onClick={event => {
               closeMenus();
@@ -559,7 +557,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         {previewDefinitions.trapezoid && (
           <ShapeButton
             type="trapezoid-builder"
-            title="Trapezoid"
+            title={t('Trapezoid')}
             active={false}
             onClick={event => {
               closeMenus();
@@ -572,7 +570,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         {previewDefinitions.parallelogram && (
           <ShapeButton
             type="parallelogram-builder"
-            title="Parallelogram"
+            title={t('Parallelogram')}
             active={false}
             onClick={event => {
               closeMenus();
@@ -585,7 +583,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         {previewDefinitions.pentagon && (
           <ShapeButton
             type="pentagon-builder"
-            title="Symmetric Pentagon"
+            title={t('Symmetric Pentagon')}
             active={false}
             onClick={event => {
               closeMenus();
@@ -607,10 +605,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               setShowCatalanMenu(shouldOpen);
             }}
             className="group relative my-0.5 flex h-9 w-9 shrink-0 select-none items-center justify-center rounded border border-gray-200 bg-white p-1.5 text-gray-600 shadow transition-colors hover:bg-gray-50"
-            aria-label="Catalan Solid Face Presets"
+            aria-label={t('Catalan Solid Face Presets')}
           >
             <CatalanIcon className="h-6 w-6" />
-            <TooltipBubble text="Catalan Solid Face Presets" />
+            <TooltipBubble text={t('Catalan Solid Face Presets')} />
           </button>
         </div>
 
@@ -618,8 +616,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <MenuPanel className={`bottom-3 w-64 rounded-xl border p-3 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
             <div className="mb-2 flex items-center justify-between">
               <div>
-                <div className="text-sm font-semibold text-gray-800">Catalan Faces</div>
-                <div className="text-[11px] text-gray-500">Preset face polygons for classic Catalan solids.</div>
+                <div className="text-sm font-semibold text-gray-800">{t('Catalan Faces')}</div>
+                <div className="text-[11px] text-gray-500">{t('Preset face polygons for classic Catalan solids.')}</div>
               </div>
               <button onClick={() => setShowCatalanMenu(false)} className="text-gray-400 hover:text-gray-600">
                 <X size={14} />
@@ -634,12 +632,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     key={preset.id}
                     onClick={() => handleFaceDefinitionSelect(definition)}
                     className="menu-hover flex w-full items-center gap-3 rounded-lg border border-gray-200 px-2 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
-                    title={preset.title}
+                    title={t(preset.title)}
                   >
                     <div className="h-8 w-8 shrink-0 text-gray-600">
                       <DefinitionIcon definition={definition} className="h-full w-full" />
                     </div>
-                    <span className="leading-tight">{preset.title}</span>
+                    <span className="leading-tight">{t(preset.title)}</span>
                   </button>
                 );
               })}
@@ -647,12 +645,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </MenuPanel>
         )}
 
-        <label className="group relative my-0.5 flex h-9 w-9 shrink-0 cursor-pointer select-none items-center justify-center rounded border border-gray-200 bg-white p-1.5 text-gray-600 shadow transition-colors hover:bg-gray-50" aria-label="Import Custom Shape (CSV/TXT)">
+        <label className="group relative my-0.5 flex h-9 w-9 shrink-0 cursor-pointer select-none items-center justify-center rounded border border-gray-200 bg-white p-1.5 text-gray-600 shadow transition-colors hover:bg-gray-50" aria-label={t('Import Custom Shape (CSV/TXT)')}>
           <div className="flex h-6 w-6 items-center justify-center">
             <CustomShapeIcon className="h-full w-full" />
           </div>
           <input type="file" className="hidden" accept=".csv,.txt,.dat" onChange={onImportShape} />
-          <TooltipBubble text="Import Custom Shape (CSV/TXT)" />
+          <TooltipBubble text={t('Import Custom Shape (CSV/TXT)')} />
         </label>
 
         <div className="flex-1" />
@@ -680,13 +678,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               setShowSaveMenu(shouldOpen);
             }}
             className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
-            aria-label="Open Save Menu"
+            aria-label={t('Open Save Menu')}
           >
             <ChevronDown size={9} />
           </button>
           {showSaveMenu && (
             <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
-              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Save Options</div>
+              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Save Options')}</div>
               <div className="space-y-1">
                 <button
                   type="button"
@@ -696,7 +694,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }}
                   className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  <span>Save</span>
+                  <span>{t('Save')}</span>
                   <span className="text-[11px] text-gray-500">{shortcutTitles.save}</span>
                 </button>
                 <button
@@ -707,7 +705,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }}
                   className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  <span>Save As</span>
+                  <span>{t('Save As')}</span>
                   <span className="text-[11px] text-gray-500">{shortcutTitles.saveAs}</span>
                 </button>
                 <button
@@ -718,7 +716,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }}
                   className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  <span>Export Mesh</span>
+                  <span>{t('Export Mesh')}</span>
                   <span className="text-[11px] text-gray-500">{shortcutTitles.exportMesh}</span>
                 </button>
               </div>
@@ -742,13 +740,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               setShowOpenMenu(shouldOpen);
             }}
             className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
-            aria-label="Open Import Menu"
+            aria-label={t('Open Import Menu')}
           >
             <ChevronDown size={9} />
           </button>
           {showOpenMenu && (
             <MenuPanel className={`bottom-0 w-52 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[#3d3d3d] bg-[#141414] text-gray-100' : 'border-gray-200 bg-white'}`}>
-              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">Open Options</div>
+              <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Open Options')}</div>
               <div className="space-y-1">
                 <button
                   type="button"
@@ -758,7 +756,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }}
                   className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  <span>Open</span>
+                  <span>{t('Open')}</span>
                   <span className="text-[11px] text-gray-500">{shortcutTitles.open}</span>
                 </button>
                 <button
@@ -769,7 +767,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }}
                   className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  <span>Import Mesh</span>
+                  <span>{t('Import Mesh')}</span>
                   <span className="text-[11px] text-gray-500">{shortcutTitles.importMesh}</span>
                 </button>
                 <button
@@ -780,7 +778,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   }}
                   className="menu-hover flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  <span>Rearrange Nets</span>
+                  <span>{t('Rearrange Nets')}</span>
                   <span className="text-[11px] text-gray-500">{shortcutTitles.rearrangeNets}</span>
                 </button>
               </div>
@@ -796,10 +794,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             setShowSettings(shouldOpen);
           }}
           className="group relative mb-2 rounded p-2 text-gray-500 hover:bg-gray-200"
-          aria-label="Settings"
+          aria-label={t('Settings')}
         >
           <Settings size={20} />
-          <TooltipBubble text="Settings" />
+          <TooltipBubble text={t('Settings')} />
         </button>
         {builderKind && (
           <ShapeBuilderPopup uiTheme={uiTheme} kind={builderKind} top={builderTop} onClose={() => setBuilderKind(null)} onCreate={definition => handleFaceDefinitionSelect(definition)} />

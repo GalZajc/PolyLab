@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { t } from '../utils/i18n';
 import { createColorPicker } from './colorPicker/color-picker.js';
 import './colorPicker/color-picker.css';
 
@@ -33,6 +34,7 @@ export const ColorPickerPopup: React.FC<ColorPickerPopupProps> = props => {
       ...loadOptions(),
       color: propsRef.current.color,
       alpha: propsRef.current.alpha,
+      labels: { mode: t('Color space'), units: t('Units') },
       onChange: color => propsRef.current.onChange(color),
       onCommit: () => propsRef.current.onCommit?.(),
       onClose: () => propsRef.current.onClose(),

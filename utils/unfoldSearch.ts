@@ -1,5 +1,6 @@
 // Runs the searches for nets on several processor cores and decides when to stop looking for something better.
 import type { PackPage, PackPiece, PackResult } from './packing';
+import { t } from './i18n';
 import type { UnfoldProblem, UnfoldSolution } from './unfold';
 import type { NetLayout, UnfoldWorkerInput } from './unfold.worker';
 
@@ -25,7 +26,7 @@ function startWorkers<T>(createInput: (seed: number) => UnfoldWorkerInput, onRes
   const workers = Array.from({ length: count }, (_, index) => {
     const worker = new Worker(new URL('./unfold.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (event: MessageEvent<T>) => onResult(event.data, worker);
-    worker.onerror = event => onError(new Error(event.message || 'The search for nets failed.'));
+    worker.onerror = event => onError(new Error(event.message || t('The search for nets failed.')));
     worker.postMessage(createInput(index + 1));
     return worker;
   });

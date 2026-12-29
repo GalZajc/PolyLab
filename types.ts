@@ -1,4 +1,6 @@
 
+export type Language = 'en' | 'sl';
+
 export interface Point2D {
   x: number;
   y: number;
@@ -115,11 +117,11 @@ declare global {
     polylab: {
       printSvg: (job: { svg: string; widthMm: number; heightMm: number }) => Promise<{ success: boolean; reason: string }>;
       /** null when no file was chosen. */
-      exportExact: (job: { input: unknown; defaultName: string }) => Promise<ExactExportReport | null>;
+      exportExact: (job: { input: unknown; defaultName: string; title: string }) => Promise<ExactExportReport | null>;
       cancelExportExact: () => Promise<void>;
       onExportExactProgress: (listener: (text: string) => void) => () => void;
       /** Returns what went wrong, or null. */
-      openExpressionNotebook: () => Promise<string | null>;
+      openExpressionNotebook: (texts: { title: string; instruction: string }) => Promise<string | null>;
       closeExpressionNotebook: () => Promise<void>;
       onExpression: (listener: (result: { text?: string; value?: number; error?: string }) => void) => () => void;
     };

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, LoaderCircle, X } from 'lucide-react';
 import { ExactExportReport } from '../types';
+import { count, t, translateMessage } from '../utils/i18n';
 
 export interface MeshExportOptions {
   exportMode: '2d' | '3d';
@@ -20,19 +21,21 @@ interface ExportMeshModalProps {
 
 const STOPPING = 'Stopping';
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 function describeReport(report: ExactExportReport): string {
-  if (report.error) return report.error;
-  const { vertices = 0, polygons = 0, approximate = 0, looseAngles = [], inexactFaces = 0 } = report;
-  const saved = `Saved ${plural(vertices, 'vertex', 'vertices')} and ${plural(polygons, 'polygon', 'polygons')}`;
-  if (approximate === 0) return `${saved}, all exact.`;
+  if (report.error) return translateMessage(report.error);
+  const { approximate = 0, looseAngles = [], inexactFaces = 0 } = report;
+  const saved = { vertices: count(report.vertices ?? 0, 'vertex'), polygons: count(report.polygons ?? 0, 'polygon') };
+  if (approximate === 0) return t('Saved {vertices} and {polygons}, all exact.', saved);
   const angles = looseAngles.slice(0, 3).map(angle => `${Number(angle.toFixed(4))}°`).join(', ') + (looseAngles.length > 3 ? ', ...' : '');
   const reasons = [
-    looseAngles.length > 0 && `nothing determines the fold ${looseAngles.length === 1 ? 'angle' : 'angles'} ${angles}`,
-    inexactFaces > 0 && `${plural(inexactFaces, 'face has', 'faces have')} no exact definition`
-  ].filter(Boolean).join(' and ') || 'no formula of reasonable length was found';
-  return `${saved}. ${plural(approximate, 'vertex is', 'vertices are')} given to 30 digits only, because ${reasons}.`;
+    ...(looseAngles.length > 0 ? [t(looseAngles.length === 1 ? 'nothing determines the fold angle {angles}' : 'nothing determines the fold angles {angles}', { angles })] : []),
+    ...(inexactFaces > 0 ? [t('{faces} no exact definition', { faces: count(inexactFaces, 'face has') })] : [])
+  ];
+  return t('Saved {vertices} and {polygons}. {approximate} given to 30 digits only, because {reasons}.', {
+    ...saved,
+    approximate: count(approximate, 'vertex is'),
+    reasons: reasons.length === 2 ? t('{a} and {b}', { a: reasons[0], b: reasons[1] }) : reasons[0] ?? t('no formula of reasonable length was found')
+  });
 }
 
 export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
@@ -82,12 +85,12 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
       <div className="menu-panel w-[32rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl">
         <div className="menu-subtle rounded-t-2xl flex items-center justify-between border-b border-gray-200 px-5 py-4">
           <div>
-            <div className="text-base font-semibold text-gray-800">Export Mesh</div>
+            <div className="text-base font-semibold text-gray-800">{t('Export Mesh')}</div>
             <div className="text-xs text-gray-500">
-              Exporting {exportCount} face{exportCount === 1 ? '' : 's'} as two CSV files or one exact MX file.
+              {t('Exporting {faces} as two CSV files or one exact MX file.', { faces: count(exportCount, 'face') })}
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close Export Mesh">
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label={t('Close')}>
             <X size={18} />
           </button>
         </div>
@@ -112,7 +115,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             </div>
           </div>
           <label className="menu-surface flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-            <span>Remove duplicated vertices</span>
+            <span>{t('Remove duplicated vertices')}</span>
             <input
               type="checkbox"
               checked={deduplicateVertices}
@@ -120,7 +123,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             />
           </label>
           <label className="menu-surface flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-            <span>Triangulize</span>
+            <span>{t('Triangulize')}</span>
             <input
               type="checkbox"
               checked={triangulate}
@@ -128,12 +131,12 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             />
           </label>
           <div className="text-xs text-gray-500">
-            If nothing is selected, the whole net is exported. The MX file holds fractions and roots, with edges of length 1.
+            {t('If nothing is selected, the whole net is exported. The MX file holds fractions and roots, with edges of length 1.')}
           </div>
           {progress !== null && (
             <div className="flex items-center gap-2 text-xs text-blue-600">
               <LoaderCircle size={14} className="animate-spin" />
-              {progress} ...
+              {translateMessage(progress)} ...
             </div>
           )}
           {report && (
@@ -146,7 +149,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
 
         <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-4">
           <button type="button" onClick={cancel} className="menu-hover rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             type="button"
@@ -154,7 +157,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             <Download size={16} />
-            Vertices CSV
+            {t('Vertices CSV')}
           </button>
           <button
             type="button"
@@ -162,17 +165,17 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             <Download size={16} />
-            Indices CSV
+            {t('Indices CSV')}
           </button>
           <button
             type="button"
             disabled={progress !== null}
             onClick={() => void exportExact()}
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-            title="Exact coordinates for Mathematica"
+            title={t('Exact coordinates for Mathematica')}
           >
             <Download size={16} />
-            Exact MX
+            {t('Exact MX')}
           </button>
         </div>
       </div>

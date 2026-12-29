@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Calculator, Check, X } from 'lucide-react';
 import { ExactShape, FaceDefinition } from '../types';
 import { evaluateExact } from '../utils/expression';
+import { count, t, TextKey } from '../utils/i18n';
 import {
   createKiteFaceDefinition,
   createParallelogramFaceDefinition,
@@ -25,7 +26,7 @@ interface ShapeBuilderPopupProps {
 
 type FieldMap = Record<string, string>;
 
-const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number; fields: Array<{ key: string; label: string; suffix: string }> }>> = {
+const fieldSections: Record<BuilderKind, Array<{ title: TextKey; columns?: number; fields: Array<{ key: string; label: TextKey; suffix: '' | 'deg' }> }>> = {
   triangle: [
     {
       title: 'Sides',
@@ -57,7 +58,7 @@ const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number
   ],
   kite: [
     {
-      title: 'Deltoid',
+      title: 'Deltoid / Kite',
       fields: [
         { key: 'sideA', label: 'Top side pair', suffix: '' },
         { key: 'sideB', label: 'Bottom side pair', suffix: '' },
@@ -88,7 +89,7 @@ const fieldSections: Record<BuilderKind, Array<{ title: string; columns?: number
   ],
   pentagon: [
     {
-      title: 'Symmetry',
+      title: 'Symmetric Pentagon',
       fields: [
         { key: 'baseWidth', label: 'Base width', suffix: '' },
         { key: 'shoulderWidth', label: 'Shoulder width', suffix: '' },
@@ -107,7 +108,7 @@ const initialValues: Record<BuilderKind, FieldMap> = {
   pentagon: { baseWidth: '1.2', shoulderWidth: '0.8', wallHeight: '0.5', roofHeight: '0.6' }
 };
 
-const titles: Record<BuilderKind, string> = {
+const titles: Record<BuilderKind, TextKey> = {
   triangle: 'Arbitrary Triangle',
   kite: 'Deltoid / Kite',
   trapezoid: 'Trapezoid',
@@ -128,16 +129,16 @@ const getExactValue = (value: string) => {
 function findProblem(kind: Exclude<BuilderKind, 'triangle'>, fields: FieldMap): string | null {
   const allFields = fieldSections[kind].flatMap(section => section.fields);
   const missing = allFields.find(field => parseValue(fields[field.key]) === null);
-  if (missing) return `${missing.label} needs a number.`;
+  if (missing) return t('{field} needs a number.', { field: t(missing.label) });
   const notPositive = allFields.find(field => field.key !== 'offset' && parseValue(fields[field.key])! <= 0);
-  if (notPositive) return `${notPositive.label} must be greater than 0.`;
+  if (notPositive) return t('{field} must be greater than 0.', { field: t(notPositive.label) });
 
   const value = (key: string) => parseValue(fields[key])!;
-  if (kind === 'parallelogram' && value('angle') >= 180) return 'The angle must be smaller than 180°.';
+  if (kind === 'parallelogram' && value('angle') >= 180) return t('The angle must be smaller than 180°.');
   if (kind === 'kite') {
-    if (value('angle') >= 360) return 'The top angle must be smaller than 360°.';
+    if (value('angle') >= 360) return t('The top angle must be smaller than 360°.');
     const shortest = value('angle') > 180 ? value('sideA') : value('sideA') * Math.sin(value('angle') * Math.PI / 360);
-    if (value('sideB') <= shortest) return `The bottom sides are too short to meet. They must be longer than ${Number(shortest.toPrecision(4))}.`;
+    if (value('sideB') <= shortest) return t('The bottom sides are too short to meet. They must be longer than {length}.', { length: Number(shortest.toPrecision(4)) });
   }
   return null;
 }
@@ -145,11 +146,11 @@ function findProblem(kind: Exclude<BuilderKind, 'triangle'>, fields: FieldMap): 
 const formatComputed = (value: number) => String(Number(value.toPrecision(7)));
 
 function describeTriangle(given: TriangleKey[], solved: TriangleValues | null) {
-  if (solved) return 'Enter any three values. The gray ones are calculated from them.';
-  if (given.length < 3) return `Enter ${3 - given.length} more value${given.length === 2 ? '' : 's'}.`;
+  if (solved) return t('Enter any three values. The gray ones are calculated from them.');
+  if (given.length < 3) return t('Enter {values}.', { values: count(3 - given.length, 'more value') });
   return given.some(isTriangleLength)
-    ? 'These three values do not form a triangle.'
-    : 'Enter at least one side or height, the angles alone do not set the size.';
+    ? t('These three values do not form a triangle.')
+    : t('Enter at least one side or height, the angles alone do not set the size.');
 }
 
 export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top, uiTheme, onClose, onCreate }) => {
@@ -229,7 +230,7 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
     }
 
     if (!definition) {
-      setError('Those values do not define a valid polygon yet.');
+      setError(t('Those values do not define a valid polygon yet.'));
       return;
     }
 
@@ -255,8 +256,8 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
       >
         <div className="menu-subtle flex items-center justify-between bg-gray-50 border-b border-gray-200 px-5 py-4">
           <div>
-            <div className="text-base font-semibold text-gray-800">{titles[kind]}</div>
-            <div className="text-xs text-gray-500">Enter ratios or lengths. PolyLab keeps the exact proportions you type.</div>
+            <div className="text-base font-semibold text-gray-800">{t(titles[kind])}</div>
+            <div className="text-xs text-gray-500">{t('Enter ratios or lengths. PolyLab keeps the exact proportions you type.')}</div>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X size={20} />
@@ -268,12 +269,12 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
             {fieldSections[kind].map(section => (
               <section key={section.title} className="space-y-2">
                 {kind === 'triangle' && (
-                  <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">{section.title}</div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t(section.title)}</div>
                 )}
                 <div className={`grid gap-3 ${section.columns === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
                   {section.fields.map(field => (
                     <label key={field.key} className="block">
-                      <span className="mb-1 block text-xs font-medium text-gray-600">{field.label}</span>
+                      <span className="mb-1 block text-xs font-medium text-gray-600">{t(field.label)}</span>
                       <div className="menu-surface flex items-center rounded-lg border border-gray-300 bg-white focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                         <input
                           type="text"
@@ -282,12 +283,12 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
                           onChange={event => setField(field.key, event.target.value)}
                           className={`min-w-0 flex-1 rounded-l-lg px-3 py-2 text-sm outline-none ${isComputed(field.key) ? 'text-gray-400' : 'text-gray-800'}`}
                         />
-                        {field.suffix && <span className="px-2 text-xs text-gray-400">{field.suffix}</span>}
+                        {field.suffix && <span className="px-2 text-xs text-gray-400">{t(field.suffix)}</span>}
                         <button
                           type="button"
                           onClick={() => setActiveCalcField(field.key)}
                           className="border-l border-gray-200 px-2 text-gray-400 hover:text-blue-600"
-                          title={`Open calculator for ${field.label}`}
+                          title={t('Open calculator for {field}', { field: t(field.label) })}
                         >
                           <Calculator size={15} />
                         </button>
@@ -314,11 +315,11 @@ export const ShapeBuilderPopup: React.FC<ShapeBuilderPopupProps> = ({ kind, top,
 
         <div className="menu-subtle flex items-center justify-end gap-3 border-t border-gray-200 bg-gray-50 px-5 py-4">
           <button onClick={onClose} className="menu-hover rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">
-            Cancel
+            {t('Cancel')}
           </button>
           <button onClick={handleApply} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
             <Check size={16} />
-            Use Shape
+            {t('Use Shape')}
           </button>
         </div>
       </MenuPanel>

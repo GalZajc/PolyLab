@@ -1,3 +1,5 @@
+import { t, TextKey } from './i18n';
+
 export type ShortcutAction =
   | 'cancel'
   | 'undo'
@@ -65,7 +67,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   toggle3D: { key: 'Enter', shift: true }
 };
 
-export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
+export const SHORTCUT_LABELS: Record<ShortcutAction, TextKey> = {
   cancel: 'Select Mode / Cancel',
   undo: 'Undo',
   redo: 'Redo',
@@ -98,7 +100,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
 export const SHORTCUT_ACTIONS = Object.keys(SHORTCUT_LABELS) as ShortcutAction[];
 
 /** Keys that always do the same thing. */
-export const FIXED_SHORTCUTS: [string, string][] = [
+export const FIXED_SHORTCUTS: [TextKey, string][] = [
   ['Triangle, Square, ... 9-gon', '3 - 9'],
   ['Rotate Tool: Turn Net', '← / →'],
   ['Magnet Tool: Confirm Selection', 'Enter'],
@@ -144,7 +146,7 @@ export function formatShortcut(shortcut: ShortcutDefinition): string {
 
   if (isMouseShortcut(shortcut)) {
     const mouseButtonLabel = shortcut.mouseButton === 1 ? 'Middle' : shortcut.mouseButton === 2 ? 'Right' : 'Left';
-    parts.push(`${shortcut.clickCount === 2 ? 'Double ' : ''}${mouseButtonLabel} Click`);
+    parts.push(t(`${shortcut.clickCount === 2 ? 'Double ' : ''}${mouseButtonLabel} Click`));
     return parts.join(' + ');
   }
 

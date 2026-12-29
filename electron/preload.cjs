@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('polylab', {
   exportExact: job => ipcRenderer.invoke('export-exact', job),
   cancelExportExact: () => ipcRenderer.invoke('cancel-export-exact'),
   onExportExactProgress: listener => listen('export-exact-progress', listener),
-  openExpressionNotebook: () => ipcRenderer.invoke('open-expression-notebook'),
+  openExpressionNotebook: texts => ipcRenderer.invoke('open-expression-notebook', texts),
   closeExpressionNotebook: () => ipcRenderer.invoke('close-expression-notebook'),
   onExpression: listener => listen('expression', listener)
 });

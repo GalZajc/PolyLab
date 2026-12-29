@@ -5,6 +5,7 @@ import { PolyNet, Point2D, PlacedFace } from '../types';
 import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getAllComponents, getConnectionForFaceEdge, getEdgeWorldPoints, getPlanarComponent, isPointInPolygon } from '../utils/math';
 import type { PackPiece, PackResult } from '../utils/packing';
 import { startPacking } from '../utils/unfoldSearch';
+import { t } from '../utils/i18n';
 
 interface PrintModalProps {
   net: PolyNet;
@@ -498,7 +499,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
           {/* Header */}
           <div className="menu-subtle bg-gray-50 px-4 py-2 border-b flex justify-between items-center shrink-0">
              <div className="flex items-center gap-2 font-bold text-gray-800">
-               <Printer size={20} className="text-blue-600"/> Print / Export
+               <Printer size={20} className="text-blue-600"/> {t('Print / Export')}
              </div>
              <button onClick={onClose}><X className="text-gray-400 hover:text-gray-700"/></button>
           </div>
@@ -508,10 +509,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
              <div className="menu-subtle w-80 bg-gray-50 border-r border-gray-200 p-5 overflow-y-auto space-y-6 shrink-0 text-sm">
                 
                 <section>
-                   <label className="block font-semibold text-gray-700 mb-2">Layout</label>
+                   <label className="block font-semibold text-gray-700 mb-2">{t('Layout')}</label>
                    <div className="grid grid-cols-2 gap-3 mb-3">
                       <div>
-                         <span className="text-xs text-gray-500 block mb-1">Paper</span>
+                         <span className="text-xs text-gray-500 block mb-1">{t('Paper')}</span>
                          <select value={paperSize} onChange={e => setPaperSize(e.target.value as any)} className="w-full border border-gray-300 bg-white text-gray-900 rounded p-1.5">
                             <option value="A4">A4</option>
                             <option value="A3">A3</option>
@@ -519,17 +520,17 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                          </select>
                       </div>
                       <div>
-                         <span className="text-xs text-gray-500 block mb-1">Unit</span>
+                         <span className="text-xs text-gray-500 block mb-1">{t('Unit')}</span>
                          <select value={unit} onChange={e => setUnit(e.target.value as any)} className="w-full border border-gray-300 bg-white text-gray-900 rounded p-1.5">
                             <option value="cm">cm</option>
-                            <option value="in">inch</option>
+                            <option value="in">{t('inch')}</option>
                          </select>
                       </div>
                    </div>
                    
                    <div className="mb-3">
                       <div className="flex justify-between items-center mb-1">
-                         <span className="text-xs text-gray-500">Margins ({margin}mm)</span>
+                         <span className="text-xs text-gray-500">{t('Margins ({n}mm)', { n: margin })}</span>
                       </div>
                       <input 
                          type="range" min="0" max="50" step="1" 
@@ -540,7 +541,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
 
                    <div className="mb-3">
                       <div className="flex justify-between items-center mb-1">
-                         <span className="text-xs text-gray-500">Line Thickness ({lineWidth}mm)</span>
+                         <span className="text-xs text-gray-500">{t('Line Thickness ({n}mm)', { n: lineWidth })}</span>
                       </div>
                       <input 
                          type="range" min="0.05" max="1.0" step="0.05" 
@@ -550,7 +551,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                    </div>
 
                    <div>
-                      <span className="text-xs text-gray-500 block mb-1">Edge Length ({unit})</span>
+                      <span className="text-xs text-gray-500 block mb-1">{t('Edge Length ({unit})', { unit })}</span>
                       <div className="flex gap-2 mb-2">
                         <input 
                             type="number" step="0.1" min="0.1"
@@ -574,77 +575,77 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                          <button 
                              onClick={handleFitToPage}
                              className="flex-1 py-1.5 bg-blue-100 text-blue-700 rounded border border-blue-200 hover:bg-blue-200 flex items-center justify-center gap-1 text-xs font-medium"
-                             title="Maximize scale within margins"
+                             title={t('Maximize scale within margins')}
                          >
-                             <Maximize size={14} /> Fit
+                             <Maximize size={14} /> {t('Fit')}
                          </button>
                          <button 
                              onClick={handleAutoRotate}
                              className="flex-1 py-1.5 bg-blue-100 text-blue-700 rounded border border-blue-200 hover:bg-blue-200 flex items-center justify-center gap-1 text-xs font-medium"
-                             title="Rotate to maximize size"
+                             title={t('Rotate to maximize size')}
                          >
-                             <RotateCw size={14} /> Optimize
+                             <RotateCw size={14} /> {t('Optimize')}
                          </button>
                       </div>
                       <button
                           onClick={() => setIsArranged(previous => !previous)}
                           aria-pressed={isArranged}
                           className={`mt-2 flex w-full items-center justify-center gap-1 rounded border py-1.5 text-xs font-medium ${isArranged ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700' : 'border-blue-200 bg-blue-100 text-blue-700 hover:bg-blue-200'}`}
-                          title="Move and turn the nets so that they get as large as possible on this paper"
+                          title={t('Move and turn the nets so that they get as large as possible on this paper')}
                       >
-                          <LayoutGrid size={14} /> Arrange Nets
+                          <LayoutGrid size={14} /> {t('Arrange Nets')}
                       </button>
                       {isPacking && (
-                        <div className="progress-running mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200" role="status" aria-label="Arranging the nets"><div className="h-full w-1/3 rounded-full bg-blue-600" /></div>
+                        <div className="progress-running mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200" role="status" aria-label={t('Arranging the nets')}><div className="h-full w-1/3 rounded-full bg-blue-600" /></div>
                       )}
                    </div>
                 </section>
 
                 <section>
-                   <label className="block font-semibold text-gray-700 mb-2">Appearance</label>
+                   <label className="block font-semibold text-gray-700 mb-2">{t('Appearance')}</label>
                    <div className="flex gap-2 bg-white rounded border p-1 mb-3">
-                      <button onClick={() => setStyle('outline')} className={`flex-1 py-1 rounded text-xs ${style==='outline' ? 'bg-blue-100 text-blue-700 font-bold' : 'text-gray-600'}`}>Outline</button>
-                      <button onClick={() => setStyle('color')} className={`flex-1 py-1 rounded text-xs ${style==='color' ? 'bg-blue-100 text-blue-700 font-bold' : 'text-gray-600'}`}>Color</button>
+                      <button onClick={() => setStyle('outline')} className={`flex-1 py-1 rounded text-xs ${style==='outline' ? 'bg-blue-100 text-blue-700 font-bold' : 'text-gray-600'}`}>{t('Outline')}</button>
+                      <button onClick={() => setStyle('color')} className={`flex-1 py-1 rounded text-xs ${style==='color' ? 'bg-blue-100 text-blue-700 font-bold' : 'text-gray-600'}`}>{t('Color')}</button>
                    </div>
                 </section>
 
                 <section>
                    <div className="flex items-center justify-between mb-2">
-                      <label className="font-semibold text-gray-700">Glue Tabs</label>
+                      <label className="font-semibold text-gray-700">{t('Glue Tabs')}</label>
                       <input type="checkbox" checked={showTabs} onChange={e => setShowTabs(e.target.checked)} className="accent-blue-600 w-4 h-4" />
                    </div>
                    {showTabs && (
                       <div className="space-y-3 pl-2 border-l-2 border-gray-200 mt-2">
                          <div>
-                             <div className="mb-1 text-xs text-gray-500">Tab layout</div>
+                             <div className="mb-1 text-xs text-gray-500">{t('Tab layout')}</div>
                              <div className="flex gap-2 rounded border border-gray-200 bg-white p-1">
                                 <button
                                   onClick={() => setTabStrategy('all')}
                                   className={`flex-1 rounded px-2 py-1 text-xs ${tabStrategy === 'all' ? 'bg-blue-100 text-blue-700 font-semibold' : 'text-gray-600'}`}
                                 >
-                                  All tabs
+                                  {t('All tabs')}
                                 </button>
                                 <button
                                   onClick={() => setTabStrategy('shared3d')}
                                   className={`flex-1 rounded px-2 py-1 text-xs ${tabStrategy === 'shared3d' ? 'bg-blue-100 text-blue-700 font-semibold' : 'text-gray-600'}`}
                                 >
-                                  Shared 3D
+                                  {t('Shared 3D')}
                                 </button>
                              </div>
                              <div className="mt-1 text-[11px] text-gray-400">
-                                Shared 3D keeps one tab per coincident folded side and greedily avoids overlaps.
+                                {t('Shared 3D keeps one tab per coincident folded side and greedily avoids overlaps.')}
                              </div>
                          </div>
                          <div>
                              <div className="flex justify-between text-xs text-gray-500 mb-1">
-                                <span>Height</span>
+                                <span>{t('Height')}</span>
                                 <span>{tabHeightCm.toFixed(2)} cm</span>
                              </div>
                              <input type="range" min="0" max="1" step="0.05" value={tabHeightCm} onChange={e => setTabHeightCm(parseFloat(e.target.value))} className="w-full accent-blue-600"/>
                          </div>
                          <div>
                              <div className="flex justify-between text-xs text-gray-500 mb-1">
-                                <span>Angle</span>
+                                <span>{t('Angle')}</span>
                                 <span>{tabAngle}°</span>
                              </div>
                              <input type="range" min="10" max="80" step="5" value={tabAngle} onChange={e => setTabAngle(parseFloat(e.target.value))} className="w-full accent-blue-600"/>
@@ -655,10 +656,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
 
                 <div className="pt-6 border-t space-y-3">
                    <button onClick={handlePrint} className="w-full py-2.5 bg-blue-600 text-white rounded font-bold shadow hover:bg-blue-700 flex items-center justify-center gap-2 transition-colors">
-                      <Printer size={18}/> Print
+                      <Printer size={18}/> {t('Print')}
                    </button>
                    <button onClick={handleExportSVG} className="w-full py-2.5 bg-white border border-gray-300 text-gray-700 rounded font-bold shadow-sm hover:bg-gray-50 flex items-center justify-center gap-2 transition-colors">
-                      <FileDown size={18}/> Export SVG
+                      <FileDown size={18}/> {t('Export SVG')}
                    </button>
                 </div>
              </div>
@@ -731,7 +732,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                 {/* Indicators */}
                 <div className="absolute bottom-4 right-4 flex flex-col gap-1 items-end pointer-events-none">
                     <div className="bg-black/60 text-white px-2 py-1 rounded text-xs">
-                         Scale: {Math.round(previewScale * viewZoom * 100)}%
+                         {t('Scale: {n}%', { n: Math.round(previewScale * viewZoom * 100) })}
                     </div>
                 </div>
              </div>

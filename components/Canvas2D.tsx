@@ -54,6 +54,8 @@ interface Canvas2DProps {
 }
 
 const SNAP_THRESHOLD = 20;
+const EDGE_HOVER_DISTANCE = 10; // px
+const EDGE_SHARE_OF_FACE = 0.35; // inside a face the link tools take only this part of the way to its middle as the edge
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 5;
 const FIT_MARGIN = 40; // px
@@ -111,6 +113,17 @@ const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: 
     );
   }
 );
+
+/** Radius of the inscribed circle of a face that has one, otherwise a similar measure of its width. */
+const getInnerRadius = (vertices: Point2D[]) => {
+  let area = 0, perimeter = 0;
+  vertices.forEach((a, i) => {
+    const b = vertices[(i + 1) % vertices.length];
+    area += (a.x * b.y - b.x * a.y) / 2;
+    perimeter += Math.hypot(b.x - a.x, b.y - a.y);
+  });
+  return 2 * Math.abs(area) / perimeter;
+};
 
 export const Canvas2D: React.FC<Canvas2DProps> = ({ 
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
@@ -408,7 +421,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           onPickLinkEdge(null);
        } else if (e.button === 0) {
           const clickedFaceId = getClickedFaceId(worldPos);
-          if (clickedFaceId && backgroundClickExitsTool) {
+          if (clickedFaceId && backgroundClickExitsTool && !linkSource) {
             onRequestSelectTool?.();
             handleSelectMouseDown(worldPos, isMulti);
           } else if (clickedFaceId) {
@@ -511,9 +524,13 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         setHoveredMagnetVertex(hoveredVertex);
 
         // Edge Detection
-        const HOVER_DIST = 10 / zoom;
+        // A small face lies completely within reach of its edges, so the link tools leave its middle for showing it in 3D.
+        const isLinking = activeTool === 'link' || activeTool === 'linkNets';
+        const linkedFaceId = isLinking ? getClickedFaceId(worldPos) : null;
+        const sourceConnection = linkSource ? getConnectionForFaceEdge(net, linkSource.faceId, linkSource.edgeIndex) : null;
         let closestEdge: { faceId: string; edgeIndex: number } | null = null;
-        let minD = HOVER_DIST;
+        let minD = EDGE_HOVER_DISTANCE / zoom;
+        if (linkedFaceId) minD = Math.min(minD, EDGE_SHARE_OF_FACE * getInnerRadius(net.faces[linkedFaceId].def.vertices));
 
         if (!hoveredVertex) {
           Object.values(net.faces).forEach((f: PlacedFace) => {
@@ -523,6 +540,9 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                   const [p1, p2] = getEdgeWorldPoints(f.def.vertices, tx, idx);
                   const d = distPointToSegment(worldPos, p1, p2);
                   if (d < minD) {
+                      // A hinge has no room for a second face.
+                      const connection = linkedFaceId && linkSource ? getConnectionForFaceEdge(net, f.id, idx) : null;
+                      if (connection && connection !== sourceConnection) return;
                       minD = d;
                       closestEdge = { faceId: f.id, edgeIndex: idx };
                   }

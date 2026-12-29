@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, Calculator } from 'lucide-react';
 import { acceptResult, evaluateExact } from '../utils/expression';
+import { t, translateMessage } from '../utils/i18n';
 
 interface CalculatorProps {
   initialExpression: string;
@@ -25,7 +26,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
     // Mathematica reports every save of the notebook.
     const stopListening = window.polylab.onExpression(({ text, value, error }) => {
       if (error || text === undefined || value === undefined) {
-        setNotebook(error || 'Mathematica gave no number.');
+        setNotebook(error ? translateMessage(error) : t('Mathematica gave no number.'));
         return;
       }
       setNotebook(null);
@@ -39,9 +40,12 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
   }, []);
 
   const openNotebook = async () => {
-    setNotebook('Opening Mathematica ...');
-    const problem = await window.polylab.openExpressionNotebook();
-    setNotebook(problem || 'Type it in Mathematica, then press Ctrl+S.');
+    setNotebook(t('Opening Mathematica ...'));
+    const problem = await window.polylab.openExpressionNotebook({
+      title: t('PolyLab expression'),
+      instruction: t('Type an expression below and press Ctrl+S. PolyLab takes the value of the last one.')
+    });
+    setNotebook(problem ? translateMessage(problem) : t('Type it in Mathematica, then press Ctrl+S.'));
   };
 
   const handleInsert = (token: string, cursorOffset: number = 0) => {
@@ -82,7 +86,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
         <div className="menu-subtle bg-gray-50 p-3 flex justify-between items-center border-b border-gray-200 shrink-0">
           <div className="flex items-center gap-2 text-gray-700 font-semibold text-sm">
             <Calculator size={16} className="text-blue-600" />
-            <span>Calculator</span>
+            <span>{t('Calculator')}</span>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors"><X size={18} /></button>
         </div>
@@ -102,7 +106,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
                 <button 
                     className="absolute right-2 top-2.5 text-[10px] font-bold text-gray-500 hover:text-blue-600 bg-gray-200 hover:bg-blue-100 px-1.5 py-0.5 rounded cursor-pointer transition-colors select-none" 
                     onClick={() => setMode(mode === 'DEG' ? 'RAD' : 'DEG')}
-                    title="Toggle Degrees/Radians"
+                    title={t('Toggle Degrees/Radians')}
                 >
                     {mode}
                 </button>
@@ -111,7 +115,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
                 <button
                     onClick={openNotebook}
                     className="menu-hover shrink-0 rounded bg-gray-200 px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-300"
-                    title="Type the expression in a Mathematica notebook and press Ctrl+S there"
+                    title={t('Type the expression in a Mathematica notebook and press Ctrl+S there')}
                 >
                     Mathematica
                 </button>

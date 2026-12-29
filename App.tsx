@@ -11,6 +11,7 @@ import { ColorPickerPopup } from './components/ColorPickerPopup';
 import { ExportMeshModal, MeshExportOptions } from './components/ExportMeshModal';
 import { ImportMeshModal } from './components/ImportMeshModal';
 import { UnfoldDialog } from './components/UnfoldDialog';
+import { MessageDialog } from './components/MessageDialog';
 import { 
   vecAdd, getConnectedComponent, getPlanarComponent, getAllComponents, getConnectionForFaceEdge, getAlignTransform, mirrorLinkedNets, 
   compute3DLayout, parseCustomShape, solveMagnetFold, solveMagnetFoldByHingesAndVertices, solveMagnetFoldByHingesAndEdges, edgesHaveMatchingLength, areFaceDefinitionsEquivalent,
@@ -18,6 +19,8 @@ import {
 } from './utils/math';
 import { EqualAnglePicks, EqualAnglePreview, NO_EQUAL_ANGLE_PICKS, confirmHinges, getEqualAnglePreview, toggleHinge, togglePairPick } from './utils/equalAngles';
 import { EqualAnglePopup } from './components/EqualAnglePopup';
+import { sanitizeOtherSettings, OtherSettings } from './utils/settings';
+import { count, setLanguage, t } from './utils/i18n';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, ShortcutAction, ShortcutDefinition, formatShortcut, matchesShortcut, shortcutToId } from './utils/shortcuts';
 import { buildMeshExportData } from './utils/meshExport';
 import { createExactNetInput } from './utils/exactNet';
@@ -46,11 +49,6 @@ type CustomThemeColors = {
   view3d: string;
   printPaper: string;
 };
-type OtherSettings = {
-  showMagnetGuides: boolean;
-  backgroundClickExitsTool: boolean;
-  hideRegularPolygonButtons: boolean;
-};
 
 interface MagnetSolveRequest {
   mode: MagnetMode;
@@ -63,6 +61,8 @@ interface LastMagnetAction {
   baseNet: PolyNet;
   primaryUpdates: { connId: string; delta: number }[];
   alternateUpdates?: { connId: string; delta: number }[];
+  /** All shapes the magnet for equal angles found, and the net with the one that is applied. */
+  equalAngles?: { net: PolyNet; candidates: EqualAnglePreview['candidates']; index: number };
 }
 
 interface PivotRequest {
@@ -186,12 +186,6 @@ const ADVANCED_MAGNET_MODES: MagnetMode[] = ['vertex', 'edge', 'equal'];
 const HINGE_GROUP_COLORS = ['#0ea5e9', '#d946ef', '#65a30d', '#8b5cf6', '#0d9488', '#a16207'];
 const MEETING_COLOR = '#ef4444';
 
-const defaultOtherSettings: OtherSettings = {
-  showMagnetGuides: true,
-  backgroundClickExitsTool: false,
-  hideRegularPolygonButtons: false
-};
-
 // The expression the angle was typed with, or its number.
 const getAngleExpression = (conn?: Connection) =>
   conn?.exactAngle?.value === conn?.foldAngle && conn?.exactAngle && !/^\(?-?[\d/]+\)?$/.test(conn.exactAngle.text)
@@ -269,22 +263,6 @@ const sanitizeCustomThemeColors = (value: unknown): CustomThemeColors => {
   return merged;
 };
 
-const sanitizeOtherSettings = (value: unknown): OtherSettings => {
-  const merged = { ...defaultOtherSettings };
-  if (!value || typeof value !== 'object') return merged;
-  const source = value as Record<string, unknown>;
-  if (typeof source.showMagnetGuides === 'boolean') {
-    merged.showMagnetGuides = source.showMagnetGuides;
-  }
-  if (typeof source.backgroundClickExitsTool === 'boolean') {
-    merged.backgroundClickExitsTool = source.backgroundClickExitsTool;
-  }
-  if (typeof source.hideRegularPolygonButtons === 'boolean') {
-    merged.hideRegularPolygonButtons = source.hideRegularPolygonButtons;
-  }
-  return merged;
-};
-
 const App: React.FC = () => {
   // State
   const [net, setNet] = useState<PolyNet>({ faces: {}, connections: [] });
@@ -303,6 +281,7 @@ const App: React.FC = () => {
   const [magnetHingesConfirmed, setMagnetHingesConfirmed] = useState(false); // Enter was pressed after choosing the hinges
   const [equalAnglePicks, setEqualAnglePicks] = useState<EqualAnglePicks>(NO_EQUAL_ANGLE_PICKS);
   const [equalAngleTarget, setEqualAngleTarget] = useState<'edge' | 'vertex'>('edge'); // what is picked to meet
+  const [equalAngleProblem, setEqualAngleProblem] = useState<string | null>(null); // why the pairs picked so far give no shape
   const [lastMagnetAction, setLastMagnetAction] = useState<LastMagnetAction | null>(null);
   
   const [activeShape, setActiveShape] = useState<ShapeType | null>(null);
@@ -322,12 +301,15 @@ const App: React.FC = () => {
   const [themes, setThemes] = useState<ThemeSettings>(() => sanitizeThemes(storedSettings.themes));
   const [customThemeColors, setCustomThemeColors] = useState<CustomThemeColors>(() => sanitizeCustomThemeColors(storedSettings.customThemeColors));
   const [otherSettings, setOtherSettings] = useState<OtherSettings>(() => sanitizeOtherSettings(storedSettings.otherSettings));
+  const { language } = otherSettings;
+  setLanguage(language); // before anything below is drawn
   const [selectedMagnetPreviewIndex, setSelectedMagnetPreviewIndex] = useState(0);
   
   // Modals
   const [showCalculator, setShowCalculator] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showExportMeshModal, setShowExportMeshModal] = useState(false);
+  const [message, setMessage] = useState<string | null>(null); // a warning that waits to be closed
   const [importFiles, setImportFiles] = useState<File[] | null>(null); // null = the import dialog is closed
   const saveFileHandleRef = useRef<any | null>(null);
   const bucketPreviewNetRef = useRef<PolyNet | null>(null);
@@ -354,7 +336,7 @@ const App: React.FC = () => {
       (Object.entries(shortcuts) as [ShortcutAction, ShortcutDefinition][])
         .map(([action, shortcut]) => [action, formatShortcut(shortcut)])
     ) as Record<ShortcutAction, string>;
-  }, [shortcuts]);
+  }, [language, shortcuts]);
 
   const clearMagnetSelection = useCallback(() => {
     setSelectedMagnetEdges([]);
@@ -362,6 +344,7 @@ const App: React.FC = () => {
     setSelectedMagnetTargetEdges([]);
     setMagnetHingesConfirmed(false);
     setEqualAnglePicks(NO_EQUAL_ANGLE_PICKS);
+    setEqualAngleProblem(null);
   }, []);
 
   const requestPivotFace = useCallback((faceId: string) => {
@@ -439,6 +422,10 @@ const App: React.FC = () => {
   }, [themes.ui]);
 
   useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  useEffect(() => {
     if (activeTool !== 'magnet') {
       clearMagnetSelection();
     }
@@ -468,6 +455,12 @@ const App: React.FC = () => {
     if (newSelFaces) setSelectedFaceIds(newSelFaces);
     if (newSelConns) setSelectedConnIds(newSelConns);
   }, [history, historyIndex, selectedFaceIds, selectedConnIds]);
+
+  /** Puts another net in place of the last step, so that one undo takes both back. */
+  const replaceHistory = useCallback((newNet: PolyNet) => {
+    setHistory(prev => prev.map((item, index) => (index === historyIndex ? { ...item, net: newNet } : item)));
+    setNet(newNet);
+  }, [historyIndex]);
 
   // Initial History
   useEffect(() => {
@@ -577,7 +570,7 @@ const App: React.FC = () => {
     }
 
     // Missing an edge does not end the tool, unless a click elsewhere is set to do that.
-    if ((isLinking || (activeTool === 'magnet' && magnetMode === 'equal')) && !otherSettings.backgroundClickExitsTool) return;
+    if ((isLinking || (activeTool === 'magnet' && magnetMode === 'equal')) && (linkSource || !otherSettings.backgroundClickExitsTool)) return;
 
     if (isLinking || activeTool === 'lasso' || activeTool === 'magnet') {
       handleSelectFaceNormally(faceId, multi, true);
@@ -587,7 +580,7 @@ const App: React.FC = () => {
     if (activeTool === 'select') {
       handleSelectFaceNormally(faceId, multi);
     }
-  }, [activeTool, handleSelectFaceNormally, isLinking, magnetMode, net, otherSettings.backgroundClickExitsTool, pushHistory, selectedFaceIds]);
+  }, [activeTool, handleSelectFaceNormally, isLinking, linkSource, magnetMode, net, otherSettings.backgroundClickExitsTool, pushHistory, selectedFaceIds]);
 
   const handle3DBackgroundClick = useCallback(() => {
     if (!otherSettings.backgroundClickExitsTool) {
@@ -629,7 +622,7 @@ const App: React.FC = () => {
                  // Reset input
                  e.target.value = '';
              } else {
-                 alert("Could not parse valid vertices from file. Format: X Y per line.");
+                 setMessage(t('Could not parse valid vertices from file. Format: X Y per line.'));
              }
           };
           r.readAsText(file);
@@ -679,7 +672,7 @@ const App: React.FC = () => {
     setCustomThemeColors(prev => ({ ...prev, [key]: value }));
   }, []);
 
-  const handleOtherSettingChange = useCallback((key: keyof OtherSettings, value: boolean) => {
+  const handleOtherSettingChange = useCallback(<K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => {
     setOtherSettings(prev => ({ ...prev, [key]: value }));
   }, []);
 
@@ -752,7 +745,7 @@ const App: React.FC = () => {
         suggestedName: filename,
         types: [
           {
-            description: 'CSV File',
+            description: t('CSV File'),
             accept: { [mimeType]: ['.csv'] }
           }
         ]
@@ -817,10 +810,11 @@ const App: React.FC = () => {
 
   // The app only describes the net. Mathematica finds the exact numbers and writes the file.
   const exportExactMesh = useCallback(async (options: MeshExportOptions) => {
-    if (Object.keys(net.faces).length === 0) return { error: 'There is nothing to export yet.' };
+    if (Object.keys(net.faces).length === 0) return { error: t('There is nothing to export yet.') };
     return window.polylab.exportExact({
       input: createExactNetInput(net, Array.from(selectedFaceIds), options),
-      defaultName: `poly_net_${options.exportMode}.mx`
+      defaultName: `poly_net_${options.exportMode}.mx`,
+      title: t('Export Exact Coordinates')
     });
   }, [net, selectedFaceIds]);
 
@@ -911,7 +905,7 @@ const App: React.FC = () => {
       .find(([otherAction, otherShortcut]) => otherAction !== action && shortcutToId(otherShortcut) === shortcutId);
 
     if (duplicate) {
-      setShortcutError(`${SHORTCUT_LABELS[duplicate[0]]} already uses ${formatShortcut(shortcut)}.`);
+      setShortcutError(t('{shortcut} is already assigned to {action}.', { shortcut: formatShortcut(shortcut), action: t(SHORTCUT_LABELS[duplicate[0]]) }));
       return false;
     }
 
@@ -1026,22 +1020,24 @@ const App: React.FC = () => {
       return;
     }
     if (edge && linkSource && linkSource.faceId !== edge.faceId && net.faces[linkSource.faceId]) {
-      handleLinkEdges(linkSource.faceId, linkSource.edgeIndex, edge.faceId, edge.edgeIndex);
+      // An edge that does not fit leaves the first one picked.
+      if (handleLinkEdges(linkSource.faceId, linkSource.edgeIndex, edge.faceId, edge.edgeIndex)) setLinkSource(null);
+      return;
     }
     setLinkSource(linkSource ? null : edge);
   };
 
-  const handleLinkEdges = (faceAId: string, edgeAIdx: number, faceBId: string, edgeBIdx: number) => {
+  const handleLinkEdges = (faceAId: string, edgeAIdx: number, faceBId: string, edgeBIdx: number): boolean => {
      setLastMagnetAction(null);
-     if (!net.faces[faceAId] || !net.faces[faceBId]) return;
+     if (!net.faces[faceAId] || !net.faces[faceBId]) return false;
      if (!edgesHaveMatchingLength(net.faces[faceAId].def.vertices, edgeAIdx, net.faces[faceBId].def.vertices, edgeBIdx)) {
-       alert('Only equal-length edges can glue together.');
-       return;
+       setMessage(t('Only equal-length edges can glue together.'));
+       return false;
      }
      // Two nets that already are one body in 3D can only be glued in 2D along the edge that links them.
      const linked = getConnectionForFaceEdge(net, faceAId, edgeAIdx);
      const gluesLink = activeTool === 'link' && !!linked?.separate && linked === getConnectionForFaceEdge(net, faceBId, edgeBIdx);
-     if (!gluesLink && getConnectedComponent(net, faceAId).has(faceBId)) { alert("Already connected!"); return; }
+     if (!gluesLink && getConnectedComponent(net, faceAId).has(faceBId)) { setMessage(t('Already connected!')); return false; }
      if (activeTool === 'linkNets') {
        setActive3DNetRoot(faceAId);
        pushHistory({ ...net, connections: [...net.connections, {
@@ -1049,7 +1045,7 @@ const App: React.FC = () => {
          faceAId: faceBId, edgeAIndex: edgeBIdx,
          faceBId: faceAId, edgeBIndex: edgeAIdx, foldAngle: 0, separate: true
        }] });
-       return;
+       return true;
      }
      const sourceComp = getPlanarComponent(net, faceAId);
      const sourceFace = net.faces[faceAId];
@@ -1075,6 +1071,7 @@ const App: React.FC = () => {
      newFaces[faceAId] = { ...newFaces[faceAId], parentId: faceBId, parentEdgeIndex: edgeBIdx, myEdgeIndex: edgeAIdx };
      setActive3DNetRoot(faceAId);
      pushHistory({ faces: newFaces, connections: [...net.connections.filter(conn => !gluesLink || conn !== linked), newConn] });
+     return true;
   };
   
   const handleFlipSelection = (ids: Set<string>) => {
@@ -1164,7 +1161,7 @@ const App: React.FC = () => {
     }
 
     if (!request.hingeEdges.every(hinge => getConnectionForFaceEdge(candidateNet, hinge.faceId, hinge.edgeIndex))) {
-      return { request: null, validationError: 'Select valid hinge edges before choosing targets.' };
+      return { request: null, validationError: t('Select valid hinge edges before choosing targets.') };
     }
     return { request, validationError: null };
   }, []);
@@ -1292,7 +1289,7 @@ const App: React.FC = () => {
   const commitMagnetRequest = useCallback((request: MagnetSolveRequest, baseNet: PolyNet = net, baseRootId?: string, previewOverride?: MagnetGuidePreview3D | null, preferredCandidateIndex?: number) => {
     const normalizedRequestState = normalizeMagnetRequest(baseNet, request);
     if (!normalizedRequestState.request) {
-      alert(normalizedRequestState.validationError || 'That magnet setup is invalid.');
+      setMessage(normalizedRequestState.validationError || t('That magnet setup is invalid.'));
       return false;
     }
     const normalizedRequest = normalizedRequestState.request;
@@ -1304,12 +1301,12 @@ const App: React.FC = () => {
       ? { updates: selectedCandidate.updates }
       : solveMagnetRequest(baseNet, normalizedRequest, rootId);
     if (!result) {
-      alert(
+      setMessage(
         normalizedRequest.mode === 'regular'
-          ? 'Magnet needs two edges that meet at one live 3D vertex, and at least one adjacent connected hinge that can rotate them together.'
+          ? t('Magnet needs two edges that meet at one live 3D vertex, and at least one adjacent connected hinge that can rotate them together.')
           : preview?.error
-            ? `Magnet: ${preview.error}`
-            : normalizedRequestState.validationError || 'That magnet setup has no valid fold for the chosen hinges and targets.'
+            ? t('Magnet: {error}', { error: preview.error })
+            : normalizedRequestState.validationError || t('That magnet setup has no valid fold for the chosen hinges and targets.')
       );
       return false;
     }
@@ -1327,12 +1324,12 @@ const App: React.FC = () => {
     return true;
   }, [applyMagnetUpdates, buildMagnetPreview, clearMagnetSelection, get3DRootId, getMagnetResultSignature, net, normalizeMagnetRequest, pushHistory, selectedMagnetPreviewIndex, solveMagnetRequest]);
 
-  const applyEqualAngles = useCallback(({ candidates }: EqualAnglePreview, index: number) => {
-    const [candidate, alternate] = [candidates[index], candidates[(index + 1) % candidates.length]];
-    pushHistory(applyMagnetUpdates(net, candidate.updates), new Set(), new Set());
+  const applyEqualAngles = useCallback((baseNet: PolyNet, candidates: EqualAnglePreview['candidates'], index: number, save: (net: PolyNet) => void) => {
+    const nextNet = applyMagnetUpdates(baseNet, candidates[index].updates);
+    save(nextNet);
     clearMagnetSelection();
-    setLastMagnetAction(alternate === candidate ? null : { baseNet: net, primaryUpdates: candidate.updates, alternateUpdates: alternate.updates });
-  }, [applyMagnetUpdates, clearMagnetSelection, net, pushHistory]);
+    setLastMagnetAction({ baseNet, primaryUpdates: candidates[index].updates, equalAngles: { net: nextNet, candidates, index } });
+  }, [applyMagnetUpdates, clearMagnetSelection]);
 
   const pickForEqualAngles = useCallback((pick: MagnetEdge | MagnetVertex, isMulti: boolean) => {
     if (!equalAnglePicks.picksPairs) {
@@ -1341,25 +1338,24 @@ const App: React.FC = () => {
     }
     const picks = togglePairPick(equalAnglePicks, pick);
     setEqualAnglePicks(picks);
-    setSelectedMagnetPreviewIndex(0);
-    if (magnetRequiresEnter || picks.pairs.length <= equalAnglePicks.pairs.length) return;
-    const preview = getEqualAnglePreview(net, picks);
-    if (preview.candidates.length > 0) applyEqualAngles(preview, 0);
-  }, [applyEqualAngles, equalAnglePicks, magnetRequiresEnter, net]);
+    if (picks.pairs === equalAnglePicks.pairs) return;
+    // The shape is applied as soon as the pairs leave no angle free.
+    const { candidates, error = null } = picks.pairs.length > 0 ? getEqualAnglePreview(net, picks) : { candidates: [] };
+    setEqualAngleProblem(error);
+    if (candidates.length > 0) applyEqualAngles(net, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
+  }, [applyEqualAngles, equalAnglePicks, net, pushHistory]);
 
-  const equalAnglePreview = useMemo(() => (
-    activeTool === 'magnet' && magnetMode === 'equal' && equalAnglePicks.pairs.length > 0
-      ? getEqualAnglePreview(net, { groups: equalAnglePicks.groups, pairs: equalAnglePicks.pairs })
-      : null
-  ), [activeTool, equalAnglePicks.groups, equalAnglePicks.pairs, magnetMode, net]);
-  const equalAngleShape = equalAnglePreview?.candidates[selectedMagnetPreviewIndex] ?? equalAnglePreview?.candidates[0];
+  // The other shapes stay at hand until the net changes or the next pick is made.
+  const equalAngleResult = activeTool === 'magnet' && lastMagnetAction?.equalAngles?.net === net ? lastMagnetAction.equalAngles : null;
 
   const showOtherEqualAngleShape = useCallback((step: 1 | -1) => {
-    const count = equalAnglePreview?.candidates.length ?? 0;
-    if (count > 1) setSelectedMagnetPreviewIndex(index => (index + step + count) % count);
-  }, [equalAnglePreview]);
+    if (!lastMagnetAction || !equalAngleResult) return;
+    const { candidates, index } = equalAngleResult;
+    if (candidates.length > 1) applyEqualAngles(lastMagnetAction.baseNet, candidates, (index + step + candidates.length) % candidates.length, replaceHistory);
+  }, [applyEqualAngles, equalAngleResult, lastMagnetAction, replaceHistory]);
 
   const handleReverseLastMagnet = useCallback(() => {
+    if (equalAngleResult) showOtherEqualAngleShape(1);
     if (!lastMagnetAction?.alternateUpdates) return;
     const nextNet = applyMagnetUpdates(lastMagnetAction.baseNet, lastMagnetAction.alternateUpdates);
     pushHistory(nextNet, new Set(), new Set());
@@ -1372,7 +1368,7 @@ const App: React.FC = () => {
       primaryUpdates: lastMagnetAction.alternateUpdates,
       alternateUpdates: lastMagnetAction.primaryUpdates
     });
-  }, [applyMagnetUpdates, lastMagnetAction, pushHistory]);
+  }, [applyMagnetUpdates, equalAngleResult, lastMagnetAction, pushHistory, showOtherEqualAngleShape]);
 
   const handleEmptySpaceShortcut = useCallback((shortcut: ShortcutDefinition) => {
     if (shortcutToId(shortcut) === shortcutToId(shortcuts.reverseLastMagnet)) {
@@ -1474,11 +1470,9 @@ const App: React.FC = () => {
       const connectedIds = getConnectedComponent(net, startId);
       const newFaces: Record<string, PlacedFace> = {};
       connectedIds.forEach(id => { if (net.faces[id]) newFaces[id] = net.faces[id]; });
-      // The shape that Enter would give is shown before it is applied.
-      const { connections } = equalAngleShape ? applyMagnetUpdates(net, equalAngleShape.updates) : net;
-      const newConns = connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
+      const newConns = net.connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
       return { faces: newFaces, connections: newConns };
-  }, [applyMagnetUpdates, equalAngleShape, get3DRootId, net, show3D]);
+  }, [get3DRootId, net, show3D]);
 
   // One color per group of linked nets. A group keeps its color while others are linked or taken apart.
   const groupColors = useMemo(() => {
@@ -1520,7 +1514,7 @@ const App: React.FC = () => {
       opened = { faces: data.faces || {}, connections: data.connections || [] };
     } catch (error) {
       console.error(error);
-      alert('Invalid JSON');
+      setMessage(t('Invalid JSON'));
       return;
     }
     saveFileHandleRef.current = null;
@@ -1591,7 +1585,7 @@ const App: React.FC = () => {
       const saved = files.find(file => file.name.toLowerCase().endsWith('.json'));
       if (meshes.length > 0) setImportFiles(meshes);
       else if (saved) void openNetFile(saved, true);
-      else if (files.length > 0) alert(`PolyLab cannot read ${files[0].name}.`);
+      else if (files.length > 0) setMessage(t('PolyLab cannot read {file}.', { file: files[0].name }));
     };
     window.addEventListener('dragover', handleDragOver);
     window.addEventListener('drop', handleDrop);
@@ -1748,7 +1742,6 @@ const App: React.FC = () => {
         if (e.key === 'Enter') {
           e.preventDefault();
           if (!equalAnglePicks.picksPairs) setEqualAnglePicks(confirmHinges(equalAnglePicks));
-          else if (equalAnglePreview && equalAngleShape) applyEqualAngles(equalAnglePreview, equalAnglePreview.candidates.indexOf(equalAngleShape));
           return;
         }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -1835,10 +1828,7 @@ const App: React.FC = () => {
     handleToggle3D,
     net,
     magnetRequiresEnter,
-    applyEqualAngles,
     equalAnglePicks,
-    equalAnglePreview,
-    equalAngleShape,
     showOtherEqualAngleShape,
     startRearranging,
     saveNetJson,
@@ -1883,47 +1873,50 @@ const App: React.FC = () => {
   }, [equalAnglePicks, magnetMode, selectedMagnetVertices]);
 
   const equalAngleInstruction = useMemo(() => {
-    const title = 'Equal hinge angles';
-    const { groups, picksPairs, pairs, waiting } = equalAnglePicks;
-    const open = groups[groups.length - 1].length;
+    const { groups, picksPairs, waiting } = equalAnglePicks;
+    const group = groups.length;
+    const open = groups[group - 1].length;
     if (!picksPairs) {
-      if (open > 0) return `${title}: group ${groups.length} has ${open} ${open === 1 ? 'hinge' : 'hinges'}. Press Enter when it is complete`;
-      return groups.length > 1
-        ? `${title}: click the hinges of group ${groups.length}, or press Enter again if there are no more`
-        : `${title}: click the hinges that share one angle (Ctrl+click: all of that kind)`;
+      if (open > 0) return t('Equal hinge angles: group {group} has {hinges}. Press Enter when it is complete', { group, hinges: count(open, 'hinge') });
+      if (group > 1) return t('Equal hinge angles: click the hinges of group {group}, or press Enter again if there are no more', { group });
+      if (!equalAngleResult) return t('Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of that kind)');
+      const { candidates, index } = equalAngleResult;
+      const angles = candidates[index].angles.map(angle => `${angle.toFixed(4)}°`).join(', ');
+      return t('Equal hinge angles: {text}', { text: candidates.length > 1 ? t('{angles}  (← / → for the other shapes)', { angles }) : angles });
     }
-    const name = equalAngleTarget === 'edge' ? 'edges' : 'vertices';
-    if (waiting || !equalAnglePreview) return `${title}: click 2 ${name} that have to meet (${waiting ? 1 : 0}/2)`;
-    if (!equalAngleShape) return `${title}: ${equalAnglePreview.error}`;
-    return `${title}: ${equalAngleShape.angles.map(angle => `${angle.toFixed(4)}°`).join(', ')}. Press Enter to apply${pairs.length > 0 ? ', or pick another pair' : ''}`;
-  }, [equalAnglePicks, equalAnglePreview, equalAngleShape, equalAngleTarget]);
+    if (!waiting && equalAngleProblem) return t('Equal hinge angles: {text}', { text: equalAngleProblem });
+    return t(equalAngleTarget === 'edge'
+      ? 'Equal hinge angles: click 2 edges that have to meet ({n}/2)'
+      : 'Equal hinge angles: click 2 vertices that have to meet ({n}/2)', { n: waiting ? 1 : 0 });
+  }, [equalAnglePicks, equalAngleProblem, equalAngleResult, equalAngleTarget, language]);
   const magnetInstruction = useMemo(() => {
-    const confirmSuffix = magnetRequiresEnter ? ' Press Enter to apply.' : '';
+    const confirmSuffix = magnetRequiresEnter ? ` ${t('Press Enter to apply.')}` : '';
     const validationError = currentMagnetRequestState.validationError;
     if (magnetMode === 'regular') {
       if (selectedMagnetEdges.length < 2) {
-        return `Regular magnet: select 2 edges sharing a live 3D vertex (${selectedMagnetEdges.length}/2)`;
+        return t('Regular magnet: select 2 edges sharing a live 3D vertex ({n}/2)', { n: selectedMagnetEdges.length });
       }
-      return `Regular magnet: choose the intersection in 3D (green = selected, red = alternate)${confirmSuffix}`;
+      return t('Regular magnet: choose the intersection in 3D (green = selected, red = alternate)') + confirmSuffix;
     }
-    const [title, targetName, targetCount] = magnetMode === 'vertex'
-      ? ['Magnet hinges + vertices', 'vertices', selectedMagnetVertices.length]
-      : ['Magnet hinges + edges', 'edges', selectedMagnetTargetEdges.length];
+    const picksVertices = magnetMode === 'vertex';
+    const title = t(picksVertices ? 'Magnet hinges + vertices' : 'Magnet hinges + edges');
+    const n = picksVertices ? selectedMagnetVertices.length : selectedMagnetTargetEdges.length;
     const isSingleHinge = selectedMagnetEdges.length === 1;
     if (!picksMagnetTargets) {
-      if (selectedMagnetEdges.length === 0) return `${title}: select 1 or 2 hinge edges`;
+      if (selectedMagnetEdges.length === 0) return t('{title}: select 1 or 2 hinge edges', { title });
       return isSingleHinge
-        ? `${title}: select the second hinge edge, or press Enter to turn only this one`
-        : `${title}: press Enter to confirm the hinge edges`;
+        ? t('{title}: select the second hinge edge, or press Enter to turn only this one', { title })
+        : t('{title}: press Enter to confirm the hinge edges', { title });
     }
-    if (targetCount < 2) {
-      return `${title}: select 2 ${targetName} to glue${isSingleHinge ? ', one on each side of the hinge' : ''} (${targetCount}/2)`;
+    if (n < 2) {
+      if (picksVertices) return t(isSingleHinge ? '{title}: select 2 vertices to glue, one on each side of the hinge ({n}/2)' : '{title}: select 2 vertices to glue ({n}/2)', { title, n });
+      return t(isSingleHinge ? '{title}: select 2 edges to glue, one on each side of the hinge ({n}/2)' : '{title}: select 2 edges to glue ({n}/2)', { title, n });
     }
     const error = validationError || magnetPreviewState?.preview.error;
     if (error) return `${title}: ${error}`;
-    if (isSingleHinge && magnetPreviewState?.preview.candidates.length === 1) return `${title}: the hinge turns until they meet.${confirmSuffix}`;
-    return `${title}: choose the intersection in 3D (green = selected, red = alternate)${confirmSuffix}`;
-  }, [currentMagnetRequestState.validationError, magnetMode, magnetPreviewState, magnetRequiresEnter, picksMagnetTargets, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
+    if (isSingleHinge && magnetPreviewState?.preview.candidates.length === 1) return t('{title}: the hinge turns until they meet.', { title }) + confirmSuffix;
+    return t('{title}: choose the intersection in 3D (green = selected, red = alternate)', { title }) + confirmSuffix;
+  }, [currentMagnetRequestState.validationError, language, magnetMode, magnetPreviewState, magnetRequiresEnter, picksMagnetTargets, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
   const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select') || (selectedFaceIds.size > 0 && activeTool === 'rotate');
 
   return (
@@ -1987,29 +1980,30 @@ const App: React.FC = () => {
                      ? 'bg-[#141414] text-gray-100 border-[#3d3d3d] hover:bg-[#242424]'
                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
                }`}>
-               <Cuboid size={16} /> {show3D ? 'Hide 3D' : 'Show 3D'}
+               <Cuboid size={16} /> {t(show3D ? 'Hide 3D' : 'Show 3D')}
              </button>
         </div>
 
         {activeTool !== 'select' && (
           <div className="absolute top-4 left-4 z-20 bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium pointer-events-none">
-             {activeTool === 'link' && "Select Source Edge, then Target Edge"}
-             {activeTool === 'linkNets' && "Select an edge on each net: they join in 3D and stay separate in 2D"}
-             {activeTool === 'rotate' && "Click a face to select, then use slider or arrow keys"}
-             {activeTool === 'flip' && "Click a face to reflect its component"}
-             {activeTool === 'lasso' && "Draw around faces to select"}
+             {isLinking && linkSource && t('Select the second edge. A click in the middle of another face shows its net in 3D')}
+             {activeTool === 'link' && !linkSource && t('Select Source Edge, then Target Edge')}
+             {activeTool === 'linkNets' && !linkSource && t('Select an edge on each net: they join in 3D and stay separate in 2D')}
+             {activeTool === 'rotate' && t('Click a face to select, then use slider or arrow keys')}
+             {activeTool === 'flip' && t('Click a face to reflect its component')}
+             {activeTool === 'lasso' && t('Draw around faces to select')}
              {activeTool === 'magnet' && (magnetMode === 'equal' ? equalAngleInstruction : magnetInstruction)}
-             {activeTool === 'bucket' && "Click a face to recolor all congruent faces"}
+             {activeTool === 'bucket' && t('Click a face to recolor all congruent faces')}
           </div>
         )}
 
-        {activeTool === 'magnet' && magnetMode === 'equal' && equalAnglePicks.picksPairs && (
+        {activeTool === 'magnet' && magnetMode === 'equal' && (equalAnglePicks.picksPairs || (equalAngleResult && equalAngleResult.candidates.length > 1)) && (
           <EqualAnglePopup
             uiTheme={themes.ui}
-            target={equalAngleTarget}
+            target={equalAnglePicks.picksPairs ? equalAngleTarget : null}
             onTargetChange={setEqualAngleTarget}
-            shapeIndex={equalAnglePreview && equalAngleShape ? equalAnglePreview.candidates.indexOf(equalAngleShape) : 0}
-            shapeCount={equalAnglePreview?.candidates.length ?? 0}
+            shapeIndex={equalAngleResult?.index ?? 0}
+            shapeCount={equalAngleResult?.candidates.length ?? 0}
             onOtherShape={showOtherEqualAngleShape}
           />
         )}
@@ -2079,6 +2073,10 @@ const App: React.FC = () => {
                     customBackgroundColor={customThemeColors.view3d}
                     faceColors={groupColors}
                     fitRequest={fitRequest}
+                    edgeMarkRadius={otherSettings.edgeMarkRadius}
+                    vertexMarkRadius={otherSettings.vertexMarkRadius}
+                    marksThroughFaces={otherSettings.marksThroughFaces}
+                    pivotInCentroid={otherSettings.pivotInCentroid}
                   />
               </div>
             </>
@@ -2090,7 +2088,7 @@ const App: React.FC = () => {
             <div className="flex items-center gap-6">
               {selectedConnIds.size > 0 && activeTool === 'select' ? (
                 <>
-                   <span className="text-sm font-bold text-gray-600">Fold Angle {selectedConnIds.size > 1 && `(${selectedConnIds.size})`}</span>
+                   <span className="text-sm font-bold text-gray-600">{t('Fold Angle')} {selectedConnIds.size > 1 && `(${selectedConnIds.size})`}</span>
                    <div className="flex items-center gap-2">
                       <input 
                         type="range" 
@@ -2107,11 +2105,11 @@ const App: React.FC = () => {
                             onCommit={handleFoldCommit}
                             className="w-52 bg-transparent text-right font-mono text-sm"
                           />
-                          <span className="text-xs text-gray-500 ml-1 mr-2">deg</span>
+                          <span className="text-xs text-gray-500 ml-1 mr-2">{t('deg')}</span>
                           <button 
                               className="p-1 text-gray-400 hover:text-blue-600 border-l border-gray-200"
                               onClick={() => setShowCalculator(true)}
-                              title="Open Calculator"
+                              title={t('Open Calculator')}
                           >
                             <Calculator size={14} />
                           </button>
@@ -2120,7 +2118,7 @@ const App: React.FC = () => {
                 </>
               ) : selectedFaceIds.size > 0 && activeTool === 'rotate' ? (
                 <>
-                   <span className="text-sm font-bold text-purple-600">Rotation</span>
+                   <span className="text-sm font-bold text-purple-600">{t('Rotation')}</span>
                    <div className="flex items-center gap-2">
                       <input 
                         type="range" 
@@ -2137,11 +2135,11 @@ const App: React.FC = () => {
                             onCommit={handleCommitRotation}
                             className="w-28 bg-transparent text-right font-mono text-sm"
                          />
-                         <span className="text-xs text-gray-500 ml-1">deg</span>
+                         <span className="text-xs text-gray-500 ml-1">{t('deg')}</span>
                       </div>
                    </div>
                    <div className="text-xs text-gray-400 border-l border-gray-300 pl-4 ml-2">
-                     {useEdgeAlignedRotation && selectedFaceIsIrregular ? 'Arrow Keys align the next edge horizontally' : 'Use Arrow Keys for precision'}
+                     {t(useEdgeAlignedRotation && selectedFaceIsIrregular ? 'Arrow Keys align the next edge horizontally' : 'Use Arrow Keys for precision')}
                    </div>
                    {selectedFaceIsIrregular && (
                      <label className="flex items-center gap-2 border-l border-gray-300 pl-4 ml-2 text-xs text-gray-500">
@@ -2154,15 +2152,15 @@ const App: React.FC = () => {
                          }}
                          className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                        />
-                       <span>Align arrows to edges</span>
+                       <span>{t('Align arrows to edges')}</span>
                      </label>
                    )}
                 </>
               ) : null}
             </div>
             <div className="text-xs text-gray-400 flex gap-4">
-               <span>{Object.keys(net.faces || {}).length} Faces</span>
-               <span>{net.connections?.length || 0} Connections</span>
+               <span>{t('{n} Faces', { n: Object.keys(net.faces || {}).length })}</span>
+               <span>{t('{n} Connections', { n: net.connections?.length || 0 })}</span>
             </div>
           </div>
         )}
@@ -2219,9 +2217,9 @@ const App: React.FC = () => {
       {rearrangement?.net === net && (
         <UnfoldDialog
           uiTheme={themes.ui}
-          title="Rearrange Nets"
-          subtitle="The same shape in 3D, cut into other nets."
-          actionLabel="Rearrange"
+          title={t('Rearrange Nets')}
+          subtitle={t('The same shape in 3D, cut into other nets.')}
+          actionLabel={t('Rearrange')}
           source={rearrangement.source}
           onClose={() => setRearrangement(null)}
           onUse={applyRearrangement}
@@ -2237,6 +2235,8 @@ const App: React.FC = () => {
           onImport={addImportedNet}
         />
       )}
+
+      {message !== null && <MessageDialog uiTheme={themes.ui} message={message} onClose={() => setMessage(null)} />}
     </div>
   );
 };

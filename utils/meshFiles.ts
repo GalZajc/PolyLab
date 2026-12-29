@@ -1,5 +1,6 @@
 // Reads mesh files into plain points and polygons, without checking or repairing them.
 import * as THREE from 'three';
+import { t } from './i18n';
 
 export interface RawMesh {
   points: number[][];
@@ -26,8 +27,8 @@ export async function findMissingFile(files: File[]): Promise<string | null> {
   const rows = parseCsvRows(await csv[0].text());
   if (rows.length > 0 && rows.every(row => row.length === 9)) return null;
   return isIndexTable(rows)
-    ? 'This CSV holds the indices. Add the CSV with the vertices.'
-    : 'This CSV holds the vertices. Add the CSV with the indices.';
+    ? t('This CSV holds the indices. Add the CSV with the vertices.')
+    : t('This CSV holds the vertices. Add the CSV with the indices.');
 }
 
 // The VTK loader looks at the first 250 bytes and fails on files that are shorter.
@@ -41,10 +42,10 @@ function padToHeader(buffer: ArrayBuffer): ArrayBuffer {
 export async function readMeshFiles(files: File[]): Promise<RawMesh> {
   const file = files[0];
   if (files.some(item => !isMeshFile(item.name))) {
-    throw new Error(`PolyLab cannot read ${files.find(item => !isMeshFile(item.name))!.name}.`);
+    throw new Error(t('PolyLab cannot read {file}.', { file: files.find(item => !isMeshFile(item.name))!.name }));
   }
   if (files.every(item => extensionOf(item.name) === '.csv')) return readCsv(await Promise.all(files.map(item => item.text())));
-  if (files.length > 1) throw new Error('Choose one mesh file, or two CSV files with vertices and indices.');
+  if (files.length > 1) throw new Error(t('Choose one mesh file, or two CSV files with vertices and indices.'));
 
   const buffer = await file.arrayBuffer();
   const text = () => new TextDecoder().decode(buffer);
@@ -71,11 +72,11 @@ const isIndexTable = (rows: number[][]) =>
 function readCsv(texts: string[]): RawMesh {
   const tables = texts.map(parseCsvRows);
   if (tables.length === 1) {
-    if (!tables[0].length || tables[0].some(row => row.length !== 9)) throw new Error('A CSV mesh needs two files: vertices and indices.');
+    if (!tables[0].length || tables[0].some(row => row.length !== 9)) throw new Error(t('A CSV mesh needs two files: vertices and indices.'));
     const points = tables[0].flatMap(row => [row.slice(0, 3), row.slice(3, 6), row.slice(6, 9)]);
     return { points, polygons: tables[0].map((_, i) => [3 * i, 3 * i + 1, 3 * i + 2]) };
   }
-  if (tables.length !== 2) throw new Error('Choose exactly two CSV files: vertices and indices.');
+  if (tables.length !== 2) throw new Error(t('Choose exactly two CSV files: vertices and indices.'));
 
   for (const [vertices, indices] of [tables, [tables[1], tables[0]]]) {
     const width = vertices[0]?.length;
@@ -91,7 +92,7 @@ function readCsv(texts: string[]): RawMesh {
       native: true
     };
   }
-  throw new Error('These two CSV files do not fit together as vertices and indices.');
+  throw new Error(t('These two CSV files do not fit together as vertices and indices.'));
 }
 
 // ---- STL ----
@@ -160,7 +161,7 @@ type PlyProperty = { name: string; type: string; countType?: string };
 function readPly(buffer: ArrayBuffer): RawMesh {
   const head = new TextDecoder('latin1').decode(buffer.slice(0, 65536));
   const end = head.match(/end_header\r?\n/);
-  if (!head.startsWith('ply') || !end) throw new Error('This PLY file has no valid header.');
+  if (!head.startsWith('ply') || !end) throw new Error(t('This PLY file has no valid header.'));
   const headerLines = head.slice(0, end.index).split(/\r?\n/);
   const format = headerLines.find(line => line.startsWith('format'))?.split(/\s+/)[1];
   const elements: { name: string; count: number; properties: PlyProperty[] }[] = [];

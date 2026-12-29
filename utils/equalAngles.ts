@@ -1,6 +1,7 @@
 // The magnet for hinges that turn by equal angles. Every group of hinges shares one unknown angle, and the angles are
 // found from pairs of edges or vertices that have to meet.
 import { MagnetEdge, MagnetPair, MagnetVertex, Point3D, PolyNet } from '../types';
+import { t } from './i18n';
 import {
   applyMatrix4, areFaceDefinitionsEquivalent, build3DCoincidenceGraph, compute3DLayout, createHingeFinder, edgesHaveMatchingLength, faceEdgeRefKey,
   getConnectedComponent, getConnectionForFaceEdge, getPolygonSignedArea, normalize3, sub3
@@ -284,16 +285,15 @@ const isEdge = (pick: MagnetVertex | MagnetEdge): pick is MagnetEdge => 'edgeInd
 /** The folds that bring every pair together when the hinges of each group turn by the same angle. */
 export function getEqualAnglePreview(net: PolyNet, { groups, pairs }: Pick<EqualAnglePicks, 'groups' | 'pairs'>): EqualAnglePreview {
   const fail = (error: string): EqualAnglePreview => ({ candidates: [], error });
-  if (pairs.flat().some(({ faceId }) => !net.faces[faceId])) return fail('a picked face no longer exists.');
+  if (pairs.flat().some(({ faceId }) => !net.faces[faceId])) return fail(t('a picked face no longer exists.'));
   const connections = groups.map(group => group.flatMap(edge => getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex) || []));
   const groupOf = new Map(connections.flatMap((group, index) => group.map(({ id }): [string, number] => [id, index])));
 
   const closures: Closure[] = [];
   for (const pair of pairs) {
-    const name = isEdge(pair[0]) ? 'edges' : 'vertices';
     const rootId = pair[0].faceId;
     const getHinges = createHingeFinder(net, rootId);
-    if (!getHinges(pair[1].faceId)) return fail(`both ${name} of a pair must be on the same body.`);
+    if (!getHinges(pair[1].faceId)) return fail(t(isEdge(pair[0]) ? 'both edges of a pair must be on the same body.' : 'both vertices of a pair must be on the same body.'));
     const { matrices } = compute3DLayout(net, rootId);
 
     // The hinges of the groups that lie between the two faces. What is common to both ways moves both alike.
@@ -338,7 +338,7 @@ export function getEqualAnglePreview(net: PolyNet, { groups, pairs }: Pick<Equal
     const [first, second] = picks;
     if (isEdge(first) && isEdge(second)) {
       const [shapeA, shapeB] = [net.faces[first.faceId].def.vertices, net.faces[second.faceId].def.vertices];
-      if (!edgesHaveMatchingLength(shapeA, first.edgeIndex, shapeB, second.edgeIndex, MEET_TOLERANCE)) return fail('the two edges of a pair must be equally long.');
+      if (!edgesHaveMatchingLength(shapeA, first.edgeIndex, shapeB, second.edgeIndex, MEET_TOLERANCE)) return fail(t('the two edges of a pair must be equally long.'));
       // Glued edges of two polygons that run the same way round run against each other.
       if (getPolygonSignedArea(shapeA) * getPolygonSignedArea(shapeB) > 0) arms[1].points.reverse();
     }
@@ -348,22 +348,22 @@ export function getEqualAnglePreview(net: PolyNet, { groups, pairs }: Pick<Equal
     }
     // A pair that nothing can part does not matter if it meets.
     const distance = Math.max(...arms[0].points.map((point, index) => Math.hypot(...point.map((value, k) => value - arms[1].points[index][k]))));
-    if (distance > 100 * MEET_TOLERANCE) return fail(`no marked hinge lies between ${pairs.length > 1 ? 'some' : 'these'} two ${name}.`);
+    if (distance > 100 * MEET_TOLERANCE) return fail(t(isEdge(pair[0]) ? 'no marked hinge lies between the two edges of a pair.' : 'no marked hinge lies between the two vertices of a pair.'));
   }
-  if (closures.length === 0) return fail('the picks already meet.');
+  if (closures.length === 0) return fail(t('the picks already meet.'));
 
   const moving = new Set(closures.flat().flatMap(({ hinges }) => hinges.map(({ group }) => group)));
   if (moving.size < groups.length) {
     const still = groups.map((_, index) => index + 1).filter(number => !moving.has(number - 1));
-    return fail(`the picks do not depend on ${still.length > 1 ? 'groups' : 'group'} ${still.join(', ')} yet, so pick another pair.`);
+    return fail(t(still.length > 1 ? 'the picks do not depend on groups {groups} yet, so pick another pair.' : 'the picks do not depend on group {groups} yet, so pick another pair.', { groups: still.join(', ') }));
   }
 
   const solutions = new AngleSearch(closures, groups.length).run();
   const fixed = solutions.filter(({ free }) => free === 0);
-  if (solutions.length === 0) return fail('no equal angles bring the picks together.');
+  if (solutions.length === 0) return fail(t('no equal angles bring the picks together.'));
   if (fixed.length === 0) {
     const free = Math.min(...solutions.map(solution => solution.free));
-    return fail(`${free === 1 ? 'one angle is' : `${free} angles are`} still free, so pick another pair.`);
+    return fail(t(free === 1 ? 'one angle is still free, so pick another pair.' : '{n} angles are still free, so pick another pair.', { n: free }));
   }
 
   // From a flat net, the convex shape comes first and its mirror image second; from a folded one, the nearest shape.
@@ -382,7 +382,7 @@ export function getEqualAnglePreview(net: PolyNet, { groups, pairs }: Pick<Equal
       isTurnedAway: angles.reduce((sum, angle) => sum + angle, 0) * side < 0
     };
   }).filter(({ turn }) => turn > 1e-2);
-  if (rated.length === 0) return fail('the picks already meet.');
+  if (rated.length === 0) return fail(t('the picks already meet.'));
   rated.sort((a, b) => (
     Number(b.isConvex) - Number(a.isConvex)
     || (Math.abs(a.turn - b.turn) > 1e-3 ? a.turn - b.turn : Number(a.isTurnedAway) - Number(b.isTurnedAway))

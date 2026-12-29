@@ -10,10 +10,25 @@ import {
   FIXED_SHORTCUTS,
   SHORTCUT_ACTIONS
 } from '../utils/shortcuts';
+import { EDGE_MARK_RANGE, OtherSettings, VERTEX_MARK_RANGE } from '../utils/settings';
+import { t } from '../utils/i18n';
 import { ColorPickerPopup } from './ColorPickerPopup';
 
 type ThemeMode = 'light' | 'dark';
 type SurfaceThemeMode = 'light' | 'dark' | 'custom';
+
+const LANGUAGES = [['sl', 'Slovenščina'], ['en', 'English']] as const;
+const SWITCHES = [
+  ['showMagnetGuides', 'Show Magnet Circles Preview And Require Enter'],
+  ['backgroundClickExitsTool', 'Background Click Exits Active Tool'],
+  ['hideRegularPolygonButtons', 'Hide Regular 3/4/5/6-Gon Buttons'],
+  ['marksThroughFaces', 'Show 3D Marks Through Faces'],
+  ['pivotInCentroid', 'Keep The 3D Pivot In The Centroid Of The Net']
+] as const;
+const SLIDERS = [
+  ['edgeMarkRadius', 'Thickness Of Marked Edges In 3D', EDGE_MARK_RANGE],
+  ['vertexMarkRadius', 'Size Of Marked Vertices In 3D', VERTEX_MARK_RANGE]
+] as const;
 
 interface SettingsPopupProps {
   uiTheme: ThemeMode;
@@ -33,12 +48,8 @@ interface SettingsPopupProps {
     printPaper: string;
   };
   onCustomThemeColorChange: (key: 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
-  otherSettings: {
-    showMagnetGuides: boolean;
-    backgroundClickExitsTool: boolean;
-    hideRegularPolygonButtons: boolean;
-  };
-  onOtherSettingChange: (key: 'showMagnetGuides' | 'backgroundClickExitsTool' | 'hideRegularPolygonButtons', value: boolean) => void;
+  otherSettings: OtherSettings;
+  onOtherSettingChange: <K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => void;
   onClose: () => void;
 }
 
@@ -136,26 +147,41 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
       <div className={`menu-subtle sticky top-0 z-10 flex items-center justify-between rounded-t-2xl border-b px-5 py-3.5 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-100'}`}>
         <div className="flex items-center gap-2 text-base font-semibold text-gray-800">
           <Settings size={18} className="text-blue-600" />
-          <span>Settings</span>
+          <span>{t('Settings')}</span>
         </div>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600" title="Close Settings">
+        <button onClick={onClose} className="text-gray-400 hover:text-gray-600" title={t('Close')}>
           <X size={18} />
         </button>
       </div>
 
       <div className="thin-scrollbar max-h-[calc(100vh-8rem)] space-y-3 overflow-y-auto p-3">
+        <div className="flex gap-2">
+          {LANGUAGES.map(([language, name]) => (
+            <button
+              key={language}
+              type="button"
+              title={name}
+              aria-pressed={otherSettings.language === language}
+              onClick={() => onOtherSettingChange('language', language)}
+              className={`rounded p-[3px] ${otherSettings.language === language ? 'outline outline-1 outline-blue-500' : ''}`}
+            >
+              <img src={`./flags/${language}.svg`} alt={name} className="block h-5 w-[30px] rounded-sm" />
+            </button>
+          ))}
+        </div>
+
         <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-100'}`}>
           <button type="button" onClick={() => setOpenSection(openSection === 'shortcuts' ? null : 'shortcuts')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Keyboard size={16} className="text-blue-600" />
-              Shortcuts
+              {t('Shortcuts')}
             </span>
             <ChevronDown size={16} className={`transition-transform ${openSection === 'shortcuts' ? 'rotate-180' : ''}`} />
           </button>
 
           {openSection === 'shortcuts' && (
             <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-white'}`}>
-              <div className="text-xs text-gray-500">Click a shortcut button, then press a key combination or click a mouse combination. Duplicate assignments are rejected.</div>
+              <div className="text-xs text-gray-500">{t('Click a shortcut button, then press a key combination or click a mouse combination. Duplicate assignments are rejected.')}</div>
               {shortcutError && (
                 <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
                   {shortcutError}
@@ -163,7 +189,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
               )}
               {SHORTCUT_ACTIONS.map(action => (
                 <div key={action} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
-                  <span className="text-sm text-gray-700">{SHORTCUT_LABELS[action]}</span>
+                  <span className="text-sm text-gray-700">{t(SHORTCUT_LABELS[action])}</span>
                   <button
                     type="button"
                     onClick={() => setListeningAction(current => current === action ? null : action)}
@@ -173,14 +199,14 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                         : 'menu-hover border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
                     }`}
                   >
-                    {listeningAction === action ? 'Press / Click...' : formatShortcut(shortcuts[action])}
+                    {listeningAction === action ? t('Press / Click...') : formatShortcut(shortcuts[action])}
                   </button>
                 </div>
               ))}
               {FIXED_SHORTCUTS.map(([label, keys]) => (
                 <div key={label} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
-                  <span className="text-sm text-gray-700">{label}</span>
-                  <span className="whitespace-nowrap px-3 py-1.5 text-xs font-medium text-gray-500">{keys}</span>
+                  <span className="text-sm text-gray-700">{t(label)}</span>
+                  <span className="whitespace-nowrap px-3 py-1.5 text-xs font-medium text-gray-500">{keys === 'Ctrl + Click' ? t(keys) : keys}</span>
                 </div>
               ))}
             </div>
@@ -191,26 +217,25 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           <button type="button" onClick={() => setOpenSection(openSection === 'appearance' ? null : 'appearance')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Moon size={16} className="text-indigo-600" />
-              Dark Mode
+              {t('Dark Mode')}
             </span>
             <ChevronDown size={16} className={`transition-transform ${openSection === 'appearance' ? 'rotate-180' : ''}`} />
           </button>
 
           {openSection === 'appearance' && (
             <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-gray-50'}`}>
-              {[
+              {([
                 ['ui', 'Menus And Bars'],
                 ['canvas2d', '2D Canvas'],
                 ['view3d', '3D Background'],
                 ['printPaper', 'Print Paper Preview']
-              ].map(([key, label]) => {
-                const themeKey = key as 'ui' | 'canvas2d' | 'view3d' | 'printPaper';
+              ] as const).map(([themeKey, label]) => {
                 const isCustomCapable = themeKey !== 'ui';
                 const availableModes = (isCustomCapable ? ['light', 'dark', 'custom'] : ['light', 'dark']) as (ThemeMode | SurfaceThemeMode)[];
 
                 return (
-                  <div key={key} className={`menu-subtle rounded-lg border px-3 py-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-white'}`}>
-                    <div className="mb-2 text-sm font-medium text-gray-700">{label}</div>
+                  <div key={themeKey} className={`menu-subtle rounded-lg border px-3 py-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-white'}`}>
+                    <div className="mb-2 text-sm font-medium text-gray-700">{t(label)}</div>
                     <div className={`menu-surface flex gap-2 rounded-lg border p-1 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-gray-50'}`}>
                       {availableModes.map(mode => (
                         <button
@@ -227,7 +252,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
                           }`}
                         >
                           {mode === 'light' ? <Sun size={14} /> : mode === 'dark' ? <Moon size={14} /> : <Settings size={14} />}
-                          {mode === 'light' ? 'Light' : mode === 'dark' ? 'Dark' : 'Custom'}
+                          {t(mode === 'light' ? 'Light' : mode === 'dark' ? 'Dark' : 'Custom')}
                         </button>
                       ))}
                     </div>
@@ -242,37 +267,35 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
           <button type="button" onClick={() => setOpenSection(openSection === 'other' ? null : 'other')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Settings size={16} className="text-blue-600" />
-              Other Settings
+              {t('Other Settings')}
             </span>
             <ChevronDown size={16} className={`transition-transform ${openSection === 'other' ? 'rotate-180' : ''}`} />
           </button>
 
           {openSection === 'other' && (
             <div className={`menu-surface mt-2 space-y-2 rounded-lg border p-3 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#1b1b1b]' : 'border-gray-200 bg-white'}`}>
-              <label className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
-                <span>Show Magnet Circles Preview And Require Enter</span>
-                <input
-                  type="checkbox"
-                  checked={otherSettings.showMagnetGuides}
-                  onChange={event => onOtherSettingChange('showMagnetGuides', event.target.checked)}
-                />
-              </label>
-              <label className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
-                <span>Background Click Exits Active Tool</span>
-                <input
-                  type="checkbox"
-                  checked={otherSettings.backgroundClickExitsTool}
-                  onChange={event => onOtherSettingChange('backgroundClickExitsTool', event.target.checked)}
-                />
-              </label>
-              <label className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
-                <span>Hide Regular 3/4/5/6-Gon Buttons</span>
-                <input
-                  type="checkbox"
-                  checked={otherSettings.hideRegularPolygonButtons}
-                  onChange={event => onOtherSettingChange('hideRegularPolygonButtons', event.target.checked)}
-                />
-              </label>
+              {SWITCHES.map(([key, label]) => (
+                <label key={key} className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                  <span>{t(label)}</span>
+                  <input
+                    type="checkbox"
+                    checked={otherSettings[key]}
+                    onChange={event => onOtherSettingChange(key, event.target.checked)}
+                  />
+                </label>
+              ))}
+              {SLIDERS.map(([key, label, range]) => (
+                <label key={key} className={`menu-subtle flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm text-gray-700 ${uiTheme === 'dark' ? 'border-[#3d3d3d] bg-[#242424]' : 'border-gray-200 bg-gray-50'}`}>
+                  <span>{t(label)}</span>
+                  <input
+                    type="range"
+                    {...range}
+                    value={otherSettings[key]}
+                    onChange={event => onOtherSettingChange(key, Number(event.target.value))}
+                    className="w-32 shrink-0 accent-blue-600"
+                  />
+                </label>
+              ))}
             </div>
           )}
         </div>

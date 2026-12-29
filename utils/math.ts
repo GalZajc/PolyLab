@@ -1,5 +1,6 @@
 
 import { FaceDefinition, Point2D, Point3D, ShapeType, PolyNet, PlacedFace, Connection, MagnetEdge, MagnetVertex } from '../types';
+import { t, TextKey } from './i18n';
 
 // Constants
 export const EPSILON = 1e-4;
@@ -403,7 +404,7 @@ export function createSymmetricPentagonFaceDefinition(baseWidth: number, shoulde
 
 export interface ShapePreset {
   id: string;
-  title: string;
+  title: TextKey;
   color: string;
   create: () => FaceDefinition | null;
 }
@@ -3101,7 +3102,7 @@ export function getSingleHingeMagnetGuidePreview(
   const getHinges = createHingeFinder(net, rootId);
   const fail = (error: string, circles: MagnetGuideCircle3D[] = []) => ({ rootId, circles, candidates: [], error });
   const isEdge = 'edgeIndex' in targets[0];
-  if (!getHinges(targets[0].faceId) || !getHinges(targets[1].faceId)) return fail('both picks must be on the body of the hinge.');
+  if (!getHinges(targets[0].faceId) || !getHinges(targets[1].faceId)) return fail(t('both picks must be on the body of the hinge.'));
 
   // Vertices of different faces can lie at one point, and the click may have taken the one on the wrong side of the hinge.
   const graph = build3DCoincidenceGraph(net, rootId);
@@ -3131,8 +3132,8 @@ export function getSingleHingeMagnetGuidePreview(
     return { rootId, circles: solved[0].circles, candidates: removeRepeatedCandidates(solved.flatMap(({ candidates }) => candidates)) };
   }
   return direct || others.length > 0
-    ? fail(`these ${isEdge ? 'edges' : 'vertices'} do not meet by turning this hinge alone.`, (direct || others[0]).circles)
-    : fail(`pick one ${isEdge ? 'edge' : 'vertex'} on each side of the hinge.`);
+    ? fail(t(isEdge ? 'these edges do not meet by turning this hinge alone.' : 'these vertices do not meet by turning this hinge alone.'), (direct || others[0]).circles)
+    : fail(t(isEdge ? 'pick one edge on each side of the hinge.' : 'pick one vertex on each side of the hinge.'));
 }
 
 /** How many edges that touch now would come apart. */
