@@ -1,0 +1,21 @@
+{
+  "appId": "GalZajc.PolyLab",
+  "productName": "PolyLab",
+  "asar": false,
+  "npmRebuild": false,
+  "directories": { "output": "installer/output", "buildResources": "installer" },
+  "files": ["dist/**", "electron/**", "mathematica/**", "App Icon.ico", "package.json", "!node_modules/**"],
+  "electronLanguages": ["en-US", "sl"],
+  "win": { "target": "nsis", "icon": "App Icon.ico" },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "runAfterFinish": true,
+    "createStartMenuShortcut": true,
+    "createDesktopShortcut": false,
+    "installerLanguages": ["en_US"],
+    "include": "installer/installer.nsh",
+    "artifactName": "PolyLab-Setup.exe",
+    "differentialPackage": false
+  }
+}

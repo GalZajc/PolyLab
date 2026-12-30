@@ -14,6 +14,12 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - Print selected faces or whole nets with paper layout tools, glue tabs, fit/optimize actions, and SVG export.
 - Export folded or selected geometry as JSON, as mesh CSV files for vertices and indices, or as an MX file for Mathematica with exact coordinates.
 
+## Tutorial
+
+At the first start PolyLab offers a tutorial of 10 to 20 minutes: 33 small steps with every tool, each checked by the program, and exercises that show a solid to fold. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
+
+The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`. The tutorial is loaded only when it is shown.
+
 ## Views And Editing
 
 - 2D view is the main net editor.
@@ -104,6 +110,7 @@ The mesh export dialog supports:
 Current settings include:
 
 - Language of the interface: Slovenian or English, chosen with the flags at the top.
+- The tutorial, beside the flags.
 - Remappable keyboard and mouse shortcuts.
 - Light/dark/custom appearance for menus, 2D canvas, 3D background, and print paper preview. All menus, warnings, the color menu and (on Windows 11) the title bar follow a custom color; `utils/uiColors.ts` derives their shades and readable texts from it.
 - Magnet preview guides toggle.
@@ -113,6 +120,12 @@ Current settings include:
 - Thickness of marked edges and size of marked vertices, separately for 2D and 3D, for all tools.
 - Option to show the marks in 3D through the faces; otherwise faces in front cover them.
 - Option to keep the 3D pivot in the centroid of the net. A pivot picked by middle click then lasts until the net changes.
+
+## Install On Windows
+
+[PolyLab-Setup.exe](https://github.com/GalZajc/PolyLab/releases/download/windows/PolyLab-Setup.exe) installs the newest version with everything it needs, asks about a desktop icon and starts PolyLab. Opening a newer one updates it. The installed app keeps its settings in `%APPDATA%\PolyLab`. The installer is not signed, so Windows may warn about an unknown publisher. Exact MX and the notebook also need Mathematica.
+
+`.github/workflows/installer.yml` builds it after every push to `main` that changes the app, installs, starts and removes it as a test, and replaces the file in the release `windows`. Its settings are in the folder `installer`.
 
 ## Run Locally
 
@@ -139,7 +152,7 @@ They open PolyLab as a standalone Electron app. It uses no installed browser, no
 
 The website is built from the same source as the desktop app; `web/platform.ts` only replaces the desktop functions with those of a browser. Edit the app itself, never `web/dist`. Files are opened, imported and saved on the visitor's computer and nothing is uploaded.
 
-Mathematica runs on the computer, so the website has no **Exact MX** export and no Mathematica button in the calculator. In browsers without a save dialog for websites, such as Brave, files go to the downloads.
+Mathematica runs on the computer, so on the website **Exact MX** and the Mathematica button in the calculator offer the desktop app instead. In browsers without a save dialog for websites, such as Brave, files go to the downloads.
 
 Cloudflare Workers Builds publishes every push to `main`. Its settings: repository `GalZajc/PolyLab`, production branch `main`, Worker name `polylab`, path (root directory) `web`, build command `npm run build`, deploy command `npm run deploy`, preview builds off. `/_polylab-build.txt` on the website shows which commit is online.
 

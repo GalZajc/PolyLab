@@ -1,0 +1,37 @@
+# Builds the Windows installer from every push to main and puts it in the release that the website links to.
+name: Windows installer
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', 'web/**']
+  workflow_dispatch:
+concurrency:
+  group: installer
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # dist holds everything the app needs, so no packages go into the installer.
+      - run: npm pkg delete dependencies
+      - run: npx --yes electron-builder@26.0.12 --win --publish never --config installer/electron-builder.json "-c.extraMetadata.version=1.0.${{ github.run_number }}"
+      - run: node installer/check.mjs installer/output/PolyLab-Setup.exe "${{ runner.temp }}/polylab-check"
+      - shell: bash
+        run: |
+          notes="Built from commit $GITHUB_SHA. Open PolyLab-Setup.exe: it installs PolyLab with everything it needs and starts it."
+          gh release view windows > /dev/null 2>&1 || gh release create windows --title "PolyLab for Windows" --notes "$notes"
+          gh release upload windows installer/output/PolyLab-Setup.exe --clobber
+          gh release edit windows --notes "$notes"

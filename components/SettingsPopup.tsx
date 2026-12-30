@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Keyboard, Moon, Settings, Sun, X } from 'lucide-react';
+import { ChevronDown, GraduationCap, Keyboard, Moon, Settings, Sun, X } from 'lucide-react';
 import {
   ShortcutAction,
   ShortcutDefinition,
@@ -53,6 +53,7 @@ interface SettingsPopupProps {
   onCustomThemeColorChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
   otherSettings: OtherSettings;
   onOtherSettingChange: <K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => void;
+  onStartTutorial: () => void;
   onClose: () => void;
 }
 
@@ -67,6 +68,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
   onCustomThemeColorChange,
   otherSettings,
   onOtherSettingChange,
+  onStartTutorial,
   onClose
 }) => {
   const [openSection, setOpenSection] = useState<'shortcuts' | 'appearance' | 'other' | null>(null);
@@ -171,10 +173,14 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
               <img src={`./flags/${language}.svg`} alt={name} className="block h-5 w-[30px] rounded-sm" />
             </button>
           ))}
+          <button type="button" onClick={onStartTutorial} className="menu-hover ml-auto flex items-center gap-1.5 rounded px-2 text-xs font-medium text-gray-700 hover:bg-gray-200">
+            <GraduationCap size={15} className="text-blue-600" />
+            {t('Tutorial')}
+          </button>
         </div>
 
         <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
-          <button type="button" onClick={() => setOpenSection(openSection === 'shortcuts' ? null : 'shortcuts')} className={sectionButtonClass}>
+          <button type="button" data-section="shortcuts" aria-expanded={openSection === 'shortcuts'} onClick={() => setOpenSection(openSection === 'shortcuts' ? null : 'shortcuts')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Keyboard size={16} className="text-blue-600" />
               {t('Shortcuts')}
@@ -217,7 +223,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
         </div>
 
         <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
-          <button type="button" onClick={() => setOpenSection(openSection === 'appearance' ? null : 'appearance')} className={sectionButtonClass}>
+          <button type="button" data-section="appearance" aria-expanded={openSection === 'appearance'} onClick={() => setOpenSection(openSection === 'appearance' ? null : 'appearance')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Moon size={16} className="text-indigo-600" />
               {t('Dark Mode')}
@@ -264,7 +270,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
         </div>
 
         <div className={`menu-subtle rounded-xl border p-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-100'}`}>
-          <button type="button" onClick={() => setOpenSection(openSection === 'other' ? null : 'other')} className={sectionButtonClass}>
+          <button type="button" data-section="other" aria-expanded={openSection === 'other'} onClick={() => setOpenSection(openSection === 'other' ? null : 'other')} className={sectionButtonClass}>
             <span className="flex items-center gap-2">
               <Settings size={16} className="text-blue-600" />
               {t('Other Settings')}

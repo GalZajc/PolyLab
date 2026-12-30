@@ -73,6 +73,7 @@ interface ToolbarProps {
   onCustomThemeColorChange: (key: 'ui' | 'canvas2d' | 'view3d' | 'printPaper', value: string) => void;
   otherSettings: OtherSettings;
   onOtherSettingChange: <K extends keyof OtherSettings>(key: K, value: OtherSettings[K]) => void;
+  onStartTutorial: () => void;
 }
 
 const DefinitionIcon: React.FC<{ definition: FaceDefinition; className?: string }> = ({ definition, className }) => {
@@ -215,7 +216,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   customThemeColors,
   onCustomThemeColorChange,
   otherSettings,
-  onOtherSettingChange
+  onOtherSettingChange,
+  onStartTutorial
 }) => {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [showNgonInput, setShowNgonInput] = useState(false);
@@ -815,6 +817,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               onCustomThemeColorChange={onCustomThemeColorChange}
               otherSettings={otherSettings}
               onOtherSettingChange={onOtherSettingChange}
+              onStartTutorial={() => { closeMenus(); onStartTutorial(); }}
               onClose={() => setShowSettings(false)}
             />
           )}

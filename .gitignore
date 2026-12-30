@@ -12,6 +12,7 @@ dist
 dist-ssr
 user-data/
 .wrangler
+installer/output/
 *.local
 .codex-tmp/
 

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { PolyNet, PlacedFace, ShapeType, Connection, Point2D, MagnetEdge, MagnetMode, MagnetVertex, MarkedEdge, ToolName } from './types';
 import { Toolbar } from './components/Toolbar';
 import { Canvas2D } from './components/Canvas2D';
@@ -29,7 +29,10 @@ import { createExactNetInput } from './utils/exactNet';
 import { isMeshFile } from './utils/meshFiles';
 import { createSourceFromNet, getBounds, moveFaces, NetSource } from './utils/meshToNet';
 import { distinctColors } from './utils/colors';
+import { loadTutorialState } from './utils/tutorialState';
 import { Cuboid, Calculator } from 'lucide-react';
+
+const Tutorial = lazy(() => import('./components/Tutorial')); // its steps are loaded only when it is shown
 
 // Helper type for History
 interface HistoryItem {
@@ -313,6 +316,9 @@ const App: React.FC = () => {
   const saveFileHandleRef = useRef<any | null>(null);
   const bucketPreviewNetRef = useRef<PolyNet | null>(null);
   const loadFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [showTutorial, setShowTutorial] = useState(() => !loadTutorialState().isHidden);
+  const beforeTutorialRef = useRef<{ net: PolyNet; history: HistoryItem[]; historyIndex: number; file: any; colors: Record<string, string>; show3D: boolean } | null>(null);
 
   // Persistent 3D Root
   const [active3DNetRoot, setActive3DNetRoot] = useState<string | null>(null);
@@ -1527,6 +1533,44 @@ const App: React.FC = () => {
     setActive3DNetRoot(Object.keys(opened.faces)[0] || null);
   }, [pushHistory]);
 
+  // ---- Tutorial ----
+  /** Puts a net on the canvas, without a way back to the one before. */
+  const replaceNet = (next: PolyNet, items: HistoryItem[], index: number) => {
+    handleEscapeAction();
+    setNet(next);
+    setHistory(items);
+    setHistoryIndex(index);
+    setSelectedFaceIds(new Set());
+    setSelectedConnIds(new Set());
+    const faceIds = Object.keys(next.faces);
+    setActive3DNetRoot(faceIds[0] || null);
+    if (faceIds.length > 0) setFitRequest(previous => ({ faceIds, nonce: (previous?.nonce || 0) + 1 }));
+  };
+
+  const showTutorialScene = (scene: PolyNet | null, needs3D: boolean | undefined) => {
+    // The user's nets are set aside, together with the file that Save would write to.
+    beforeTutorialRef.current ??= { net, history, historyIndex, file: saveFileHandleRef.current, colors: faceColorOverrides, show3D };
+    if (needs3D !== undefined) setShow3D(needs3D);
+    if (!scene) return;
+    saveFileHandleRef.current = null;
+    setFaceColorOverrides({});
+    setShowNetGroups(false);
+    replaceNet(scene, [{ net: scene, selFaces: new Set(), selConns: new Set() }], 0);
+  };
+
+  const closeTutorial = () => {
+    const before = beforeTutorialRef.current;
+    beforeTutorialRef.current = null;
+    setShowTutorial(false);
+    if (!before) return;
+    setFaceColorOverrides(before.colors);
+    // On a canvas that was empty the last net of the tutorial stays.
+    if (Object.keys(before.net.faces).length === 0 && before.history.length <= 1) return;
+    saveFileHandleRef.current = before.file;
+    setShow3D(before.show3D);
+    replaceNet(before.net, before.history, before.historyIndex);
+  };
+
   const addImportedNet = useCallback((imported: PolyNet) => {
     const faces = Object.values(imported.faces);
     const existing = Object.values(net.faces);
@@ -1979,6 +2023,7 @@ const App: React.FC = () => {
         onCustomThemeColorChange={handleCustomThemeColorChange}
         otherSettings={otherSettings}
         onOtherSettingChange={handleOtherSettingChange}
+        onStartTutorial={() => setShowTutorial(true)}
       />
       
       <div className="min-w-0 flex-1 flex flex-col relative">
@@ -2256,6 +2301,20 @@ const App: React.FC = () => {
           onClose={() => setImportFiles(null)}
           onImport={addImportedNet}
         />
+      )}
+
+      {showTutorial && (
+        <Suspense fallback={null}>
+          <Tutorial
+            state={{ net, activeTool, activeShape, show3D, showNetGroups, isPrinting: showPrintModal, isExporting: showExportMeshModal }}
+            uiTheme={uiTheme}
+            language={language}
+            onLanguageChange={next => handleOtherSettingChange('language', next)}
+            shortcuts={shortcuts}
+            onScene={showTutorialScene}
+            onClose={closeTutorial}
+          />
+        </Suspense>
       )}
 
       {message !== null && <MessageDialog uiTheme={uiTheme} message={message} onClose={() => setMessage(null)} />}

@@ -3,6 +3,7 @@ import { Download, LoaderCircle, X } from 'lucide-react';
 import { ExactExportReport } from '../types';
 import { count, t, translateMessage } from '../utils/i18n';
 import { CopyButton } from './CopyButton';
+import { DesktopAppDialog } from './DesktopAppDialog';
 
 export interface MeshExportOptions {
   exportMode: '2d' | '3d';
@@ -58,6 +59,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
   const [exportMode, setExportMode] = useState<'2d' | '3d'>('3d');
   const [deduplicateVertices, setDeduplicateVertices] = useState(false);
   const [triangulate, setTriangulate] = useState(false);
+  const [offersApp, setOffersApp] = useState(false);
   const [progress, setProgress] = useState<string | null>(null); // while Mathematica works
   const [report, setReport] = useState<(ExactExportReport & { mode: '2d' | '3d' }) | null>(null);
 
@@ -71,6 +73,10 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
   }, []);
 
   const exportExact = async () => {
+    if (!mathematica) {
+      setOffersApp(true);
+      return;
+    }
     setReport(null);
     setProgress('Starting Mathematica');
     const result = await onExportExact({ exportMode, deduplicateVertices, triangulate });
@@ -96,7 +102,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
           <div>
             <div className="text-base font-semibold text-gray-800">{t('Export Mesh')}</div>
             <div className="text-xs text-gray-500">
-              {t(mathematica ? 'Exporting {faces} as two CSV files or one exact MX file.' : 'Exporting {faces} as two CSV files.', { faces: count(exportCount, 'face') })}
+              {t('Exporting {faces} as two CSV files or one exact MX file.', { faces: count(exportCount, 'face') })}
             </div>
           </div>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label={t('Close')}>
@@ -181,7 +187,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             <Download size={16} />
             {t('Indices CSV')}
           </button>
-          {mathematica && <button
+          <button
             type="button"
             disabled={progress !== null}
             onClick={() => void exportExact()}
@@ -190,9 +196,10 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
           >
             <Download size={16} />
             {t('Exact MX')}
-          </button>}
+          </button>
         </div>
       </div>
+      {offersApp && <DesktopAppDialog uiTheme={uiTheme} onClose={() => setOffersApp(false)} />}
     </div>
   );
 };

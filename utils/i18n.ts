@@ -31,6 +31,34 @@ const SLOVENIAN = {
   'PolyLab cannot read {file}.': 'PolyLab ne zna prebrati datoteke {file}.',
   'CSV File': 'Datoteka CSV',
 
+  // ---- Tutorial ----
+  'Tutorial': 'Vodnik',
+  'Learn PolyLab step by step?': 'Spoznaš PolyLab po korakih?',
+  'You try every tool on a small example and fold a few Platonic and Archimedean solids. It takes 10 to 20 minutes. You can stop at any time and continue later.': 'Vsako orodje preizkusiš na majhnem primeru in sestaviš nekaj platonskih in arhimedskih teles. Traja 10 do 20 minut. Kadarkoli lahko prekineš in nadaljuješ pozneje.',
+  'Your nets come back when you close the tutorial.': 'Ko vodnik zapreš, se vrnejo tvoje mreže.',
+  'Do not show this again (it stays in the settings)': 'Ne prikaži več (na voljo ostane v nastavitvah)',
+  'Later': 'Pozneje',
+  'Start': 'Začni',
+  'From the beginning': 'Od začetka',
+  'Continue with step {n}': 'Nadaljuj s korakom {n}',
+  'Close, and continue later': 'Zapri in nadaljuj pozneje',
+  'Start this step again': 'Začni ta korak znova',
+  'Correct': 'Pravilno',
+  'Back': 'Nazaj',
+  'Next': 'Naprej',
+  'Skip': 'Preskoči',
+  'Finish': 'Končaj',
+  'Triangles': 'Trikotniki',
+  'Squares': 'Kvadrati',
+  'Hexagons': 'Šestkotniki',
+
+  // ---- What the website cannot do ----
+  'This only works in the desktop app': 'To deluje samo v namiznem programu',
+  'It needs Mathematica, which runs on your computer, and a website cannot start it.': 'Za to je potrebna Mathematica, ki teče na tvojem računalniku, spletna stran pa je ne more zagnati.',
+  'Download PolyLab for Windows and open the downloaded file. It installs everything PolyLab needs, asks about a desktop icon and starts the app. Mathematica has to be installed separately.': 'Prenesi PolyLab za Windows in odpri preneseno datoteko. Ta namesti vse, kar PolyLab potrebuje, vpraša za ikono na namizju in odpre program. Mathematico moraš imeti nameščeno posebej.',
+  'Windows may warn about an unknown publisher: choose More info, then Run anyway.': 'Windows lahko opozori na neznanega izdajatelja: izberi »Več informacij« in nato »Vseeno zaženi«.',
+  'Download The App': 'Prenesi program',
+
   // ---- Magnets ----
   'Regular magnet: select 2 edges sharing a live 3D vertex ({n}/2)': 'Navadni magnet: izberi 2 robova, ki se v 3D stikata v oglišču ({n}/2)',
   'Regular magnet: choose the intersection in 3D (green = selected, red = alternate)': 'Navadni magnet: v 3D izberi presečišče (zeleno = izbrano, rdeče = druga možnost)',
@@ -256,7 +284,6 @@ const SLOVENIAN = {
   'Mathematica was not found on this computer.': 'Na tem računalniku ni Mathematice.',
 
   // ---- Export ----
-  'Exporting {faces} as two CSV files.': 'Izvoz: {faces}, v dve datoteki CSV.',
   'Exporting {faces} as two CSV files or one exact MX file.': 'Izvoz: {faces}, v dve datoteki CSV ali eno točno datoteko MX.',
   'Remove duplicated vertices': 'Odstrani podvojena oglišča',
   'Triangulize': 'Razdeli na trikotnike',

@@ -12,7 +12,8 @@ const MIN_WINDOW = { minWidth: 700, minHeight: 450 };
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(rootDir, 'dist');
-const dataDir = path.join(rootDir, 'user-data'); // everything the app stores stays in the project folder
+// Everything the app stores stays in the project folder. The installed app keeps it apart, because an update replaces its folder.
+const dataDir = app.isPackaged ? path.join(app.getPath('appData'), 'PolyLab') : path.join(rootDir, 'user-data');
 const windowStateFile = path.join(dataDir, 'window.json');
 const iconPath = path.join(rootDir, 'App Icon.ico');
 const APP_ORIGIN = 'app://polylab';
@@ -64,7 +65,7 @@ function createWindow() {
     win.setAppDetails({
       appId: APP_ID,
       appIconPath: iconPath,
-      relaunchCommand: `"${process.execPath}" "${rootDir}"`,
+      relaunchCommand: app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${rootDir}"`,
       relaunchDisplayName: 'PolyLab'
     });
   }

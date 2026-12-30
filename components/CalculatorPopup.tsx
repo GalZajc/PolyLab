@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, Calculator } from 'lucide-react';
 import { acceptResult, evaluateExact } from '../utils/expression';
 import { t, translateMessage } from '../utils/i18n';
+import { DesktopAppDialog } from './DesktopAppDialog';
 
 interface CalculatorProps {
   initialExpression: string;
@@ -20,6 +21,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
   const [expression, setExpression] = useState(initialExpression);
   const [mode, setMode] = useState<'DEG' | 'RAD'>('DEG');
   const [notebook, setNotebook] = useState<string | null>(null); // what is happening in Mathematica
+  const [offersApp, setOffersApp] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const result = evaluateExact(expression, mode === 'DEG');
 
@@ -43,8 +45,12 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
   }, []);
 
   const openNotebook = async () => {
+    if (!mathematica) {
+      setOffersApp(true);
+      return;
+    }
     setNotebook(t('Opening Mathematica ...'));
-    const problem = await mathematica!.openNotebook({
+    const problem = await mathematica.openNotebook({
       title: t('PolyLab expression'),
       instruction: t('Type an expression below and press Ctrl+S. PolyLab takes the value of the last one.')
     });
@@ -83,6 +89,7 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
   };
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm" onMouseDown={onClose}>
       <div className={`menu-panel bg-white rounded-xl shadow-2xl border border-gray-200 w-80 overflow-hidden animate-in zoom-in-95 duration-100 flex flex-col ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`} onMouseDown={e => e.stopPropagation()}>
         {/* Header */}
@@ -115,13 +122,13 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
                 </button>
             </div>
             <div className="mt-2 flex h-6 items-center justify-between gap-3 text-sm font-medium text-gray-500">
-                {mathematica && <button
+                <button
                     onClick={openNotebook}
                     className="menu-hover shrink-0 rounded bg-gray-200 px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-300"
                     title={t('Type the expression in a Mathematica notebook and press Ctrl+S there')}
                 >
                     Mathematica
-                </button>}
+                </button>
                 <span className="ml-auto truncate text-right">
                     {result ? `= ${parseFloat(result.value.toFixed(8))}` : expression.trim() && <span className="text-red-400">...</span>}
                 </span>
@@ -178,6 +185,8 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
         </div>
       </div>
     </div>
+    {offersApp && <DesktopAppDialog uiTheme={uiTheme} onClose={() => setOffersApp(false)} />}
+    </>
   );
 };
 
