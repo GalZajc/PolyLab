@@ -141,6 +141,6 @@ The website is built from the same source as the desktop app; `web/platform.ts` 
 
 Mathematica runs on the computer, so the website has no **Exact MX** export and no Mathematica button in the calculator. In browsers without a save dialog for websites, such as Brave, files go to the downloads.
 
-Cloudflare Workers Builds publishes every push to `main`. Its settings: repository `GalZajc/PolyLab`, production branch `main`, Worker name `polylab`, root directory `web`, build command `npm run build`, deploy command `npm run deploy`. `/_polylab-build.txt` on the website shows which commit is online.
+Cloudflare Workers Builds publishes every push to `main`. Its settings: repository `GalZajc/PolyLab`, production branch `main`, Worker name `polylab`, path (root directory) `web`, build command `npm run build`, deploy command `npm run deploy`, preview builds off. `/_polylab-build.txt` on the website shows which commit is online.
 
 To try it locally, run `npm install` and then `npm run dev` in the `web` folder.
