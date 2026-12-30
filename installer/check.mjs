@@ -33,7 +33,11 @@ try {
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   const evaluate = expression => new Promise(resolve => {
-    socket.onmessage = message => resolve(JSON.parse(message.data).result.result.value);
+    // Notices, such as the one that the window has closed, have no id. While the page still loads, the answer has no result.
+    socket.onmessage = message => {
+      const answer = JSON.parse(message.data);
+      if (answer.id) resolve(answer.result?.result.value);
+    };
     socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
   });
   await waitFor('the toolbar', () => evaluate(`document.querySelectorAll('button').length > 10 && !!window.polylab.mathematica`));
