@@ -1,7 +1,7 @@
 // Installs PolyLab without questions into a folder of its own, starts it, looks whether it works, and removes it again.
 // node installer/check.mjs <setup.exe> <empty folder> [name of the program]
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import path from 'node:path';
 
 const [setup, dir] = process.argv.slice(2, 4).map(file => path.resolve(file));
@@ -16,6 +16,12 @@ const waitFor = async (what, look, seconds = 60) => {
   }
   throw new Error(`Timeout: ${what}`);
 };
+
+// GitHub shows this line on the page of the run.
+process.on('uncaughtException', error => {
+  console.log(`::error::${String(error.stack ?? error).replaceAll('\n', '%0A')}`);
+  process.exit(1);
+});
 
 execFileSync(setup, ['/S', `/D=${dir}`], { windowsVerbatimArguments: true });
 const exe = path.join(dir, `${name}.exe`);
@@ -37,7 +43,9 @@ try {
 } finally {
   app.kill();
 }
-await sleep(1000);
+// Windows does not let anyone write to the file while one of the processes still runs.
+await waitFor('the end of the program', async () => { closeSync(openSync(exe, 'r+')); return true; }, 30);
 execFileSync(path.join(dir, `Uninstall ${name}.exe`), ['/S', `_?=${dir}`], { windowsVerbatimArguments: true });
-console.log(existsSync(exe) ? 'It was not removed.' : 'It was removed again.');
-process.exit(existsSync(exe) ? 1 : 0);
+await waitFor('the removal', async () => !existsSync(exe), 30);
+console.log('It was removed again.');
+process.exit(0);
