@@ -114,14 +114,10 @@ ipcMain.handle('set-title-bar', (event, { color, dark }) => {
   if (process.platform === 'win32') BrowserWindow.fromWebContents(event.sender)?.setAccentColor(String(color));
 });
 
-// Opens the system print dialog for one SVG page at its true physical size.
-ipcMain.handle('print-svg', async (event, { svg, widthMm, heightMm }) => {
+// Opens the system print dialog for one page at its true physical size.
+ipcMain.handle('print-page', async (event, { html, widthMm, heightMm }) => {
   const id = randomUUID();
-  printJobs.set(id, `<!DOCTYPE html><html><head><title>PolyLab</title><style>
-    @page { size: ${Number(widthMm)}mm ${Number(heightMm)}mm; margin: 0; }
-    html, body { margin: 0; }
-    svg { display: block; break-inside: avoid; }
-  </style></head><body>${svg}</body></html>`);
+  printJobs.set(id, String(html));
   const printWindow = new BrowserWindow({
     show: false,
     parent: BrowserWindow.fromWebContents(event.sender) ?? undefined,
@@ -129,11 +125,11 @@ ipcMain.handle('print-svg', async (event, { svg, widthMm, heightMm }) => {
   });
   try {
     await printWindow.loadURL(`${APP_ORIGIN}/print/${id}`);
-    return await new Promise(resolve => {
+    await new Promise(resolve => {
       printWindow.webContents.print({
         margins: { marginType: 'none' },
         pageSize: { width: Math.round(widthMm * 1000), height: Math.round(heightMm * 1000) }
-      }, (success, reason) => resolve({ success, reason }));
+      }, () => resolve());
     });
   } finally {
     printJobs.delete(id);

@@ -21,6 +21,7 @@ interface ExportMeshModalProps {
 }
 
 const STOPPING = 'Stopping';
+const { mathematica } = window.polylab;
 
 /** Mathematica input that reads the exported file and draws it. */
 const getImportCode = (file: string, mode: '2d' | '3d') => `{v,f}=Import@"${file.replace(/[\\"]/g, '\\$&')}"
@@ -61,10 +62,11 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
   const [report, setReport] = useState<(ExactExportReport & { mode: '2d' | '3d' }) | null>(null);
 
   useEffect(() => {
-    const stopListening = window.polylab.onExportExactProgress(text => setProgress(current => current === null || current === STOPPING ? current : text));
+    if (!mathematica) return;
+    const stopListening = mathematica.onExportProgress(text => setProgress(current => current === null || current === STOPPING ? current : text));
     return () => {
       stopListening();
-      void window.polylab.cancelExportExact();
+      void mathematica.cancelExport();
     };
   }, []);
 
@@ -82,7 +84,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
       return;
     }
     setProgress(STOPPING);
-    void window.polylab.cancelExportExact();
+    void mathematica!.cancelExport();
   };
 
   const exportCount = selectedFaceCount > 0 ? selectedFaceCount : totalFaceCount;
@@ -94,7 +96,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
           <div>
             <div className="text-base font-semibold text-gray-800">{t('Export Mesh')}</div>
             <div className="text-xs text-gray-500">
-              {t('Exporting {faces} as two CSV files or one exact MX file.', { faces: count(exportCount, 'face') })}
+              {t(mathematica ? 'Exporting {faces} as two CSV files or one exact MX file.' : 'Exporting {faces} as two CSV files.', { faces: count(exportCount, 'face') })}
             </div>
           </div>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label={t('Close')}>
@@ -179,7 +181,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
             <Download size={16} />
             {t('Indices CSV')}
           </button>
-          <button
+          {mathematica && <button
             type="button"
             disabled={progress !== null}
             onClick={() => void exportExact()}
@@ -188,7 +190,7 @@ export const ExportMeshModal: React.FC<ExportMeshModalProps> = ({
           >
             <Download size={16} />
             {t('Exact MX')}
-          </button>
+          </button>}
         </div>
       </div>
     </div>

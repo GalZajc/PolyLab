@@ -1,0 +1,14 @@
+{
+  "name": "polylab-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prebuild": "node install-app.mjs",
+    "build": "cd .. && node node_modules/vite/bin/vite.js build --config web/vite.config.ts",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

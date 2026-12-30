@@ -134,3 +134,13 @@ This repo includes Windows helper scripts such as:
 - `Launch PolyLab.vbs`
 
 They open PolyLab as a standalone Electron app. It uses no installed browser, no local web server and no internet connection; settings and other app data stay in the `user-data` folder inside the project. After changing the source, run `Rebuild PolyLab.bat`.
+
+## Website
+
+The website is built from the same source as the desktop app; `web/platform.ts` only replaces the desktop functions with those of a browser. Edit the app itself, never `web/dist`. Files are opened, imported and saved on the visitor's computer and nothing is uploaded.
+
+Mathematica runs on the computer, so the website has no **Exact MX** export and no Mathematica button in the calculator. In browsers without a save dialog for websites, such as Brave, files go to the downloads.
+
+Cloudflare Workers Builds publishes every push to `main`. Its settings: repository `GalZajc/PolyLab`, production branch `main`, Worker name `polylab`, root directory `web`, build command `npm run build`, deploy command `npm run deploy`. `/_polylab-build.txt` on the website shows which commit is online.
+
+To try it locally, run `npm install` and then `npm run dev` in the `web` folder.

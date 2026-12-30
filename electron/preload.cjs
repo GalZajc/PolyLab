@@ -10,11 +10,13 @@ const listen = (channel, listener) => {
 contextBridge.exposeInMainWorld('polylab', {
   toggleFullScreen: () => ipcRenderer.invoke('toggle-full-screen'),
   setTitleBar: style => ipcRenderer.invoke('set-title-bar', style),
-  printSvg: job => ipcRenderer.invoke('print-svg', job),
-  exportExact: job => ipcRenderer.invoke('export-exact', job),
-  cancelExportExact: () => ipcRenderer.invoke('cancel-export-exact'),
-  onExportExactProgress: listener => listen('export-exact-progress', listener),
-  openExpressionNotebook: texts => ipcRenderer.invoke('open-expression-notebook', texts),
-  closeExpressionNotebook: () => ipcRenderer.invoke('close-expression-notebook'),
-  onExpression: listener => listen('expression', listener)
+  printPage: job => ipcRenderer.invoke('print-page', job),
+  mathematica: {
+    exportExact: job => ipcRenderer.invoke('export-exact', job),
+    cancelExport: () => ipcRenderer.invoke('cancel-export-exact'),
+    onExportProgress: listener => listen('export-exact-progress', listener),
+    openNotebook: texts => ipcRenderer.invoke('open-expression-notebook', texts),
+    closeNotebook: () => ipcRenderer.invoke('close-expression-notebook'),
+    onExpression: listener => listen('expression', listener)
+  }
 });

@@ -5,6 +5,7 @@ import { PolyNet, Point2D, PlacedFace } from '../types';
 import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getAllComponents, getConnectionForFaceEdge, getEdgeWorldPoints, getPlanarComponent, isPointInPolygon } from '../utils/math';
 import type { PackPiece, PackResult } from '../utils/packing';
 import { startPacking } from '../utils/unfoldSearch';
+import { createPrintPage } from '../utils/printPage';
 import { t } from '../utils/i18n';
 
 interface PrintModalProps {
@@ -438,8 +439,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
   };
 
   const handlePrint = () => {
-      const svgContent = getSvgString();
-      void window.polylab.printSvg({ svg: svgContent, widthMm: paper.width, heightMm: paper.height });
+      void window.polylab.printPage({
+        html: createPrintPage(getSvgString(), paper.width, paper.height),
+        widthMm: paper.width,
+        heightMm: paper.height
+      });
   };
 
   const handleExportSVG = () => {

@@ -809,7 +809,7 @@ const App: React.FC = () => {
   // The app only describes the net. Mathematica finds the exact numbers and writes the file.
   const exportExactMesh = useCallback(async (options: MeshExportOptions) => {
     if (Object.keys(net.faces).length === 0) return { error: t('There is nothing to export yet.') };
-    return window.polylab.exportExact({
+    return window.polylab.mathematica!.exportExact({
       input: createExactNetInput(net, Array.from(selectedFaceIds), options),
       defaultName: `poly_net_${options.exportMode}.mx`,
       title: t('Export Exact Coordinates')

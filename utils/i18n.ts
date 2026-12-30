@@ -256,6 +256,7 @@ const SLOVENIAN = {
   'Mathematica was not found on this computer.': 'Na tem računalniku ni Mathematice.',
 
   // ---- Export ----
+  'Exporting {faces} as two CSV files.': 'Izvoz: {faces}, v dve datoteki CSV.',
   'Exporting {faces} as two CSV files or one exact MX file.': 'Izvoz: {faces}, v dve datoteki CSV ali eno točno datoteko MX.',
   'Remove duplicated vertices': 'Odstrani podvojena oglišča',
   'Triangulize': 'Razdeli na trikotnike',

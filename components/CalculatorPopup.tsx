@@ -14,6 +14,8 @@ interface CalculatorProps {
   onApply: (value: number, exact: string | null, text: string) => void;
 }
 
+const { mathematica } = window.polylab;
+
 export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, isAngle, uiTheme, onClose, onApply }) => {
   const [expression, setExpression] = useState(initialExpression);
   const [mode, setMode] = useState<'DEG' | 'RAD'>('DEG');
@@ -24,7 +26,8 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
   useEffect(() => {
     inputRef.current?.focus();
     // Mathematica reports every save of the notebook.
-    const stopListening = window.polylab.onExpression(({ text, value, error }) => {
+    if (!mathematica) return;
+    const stopListening = mathematica.onExpression(({ text, value, error }) => {
       if (error || text === undefined || value === undefined) {
         setNotebook(error ? translateMessage(error) : t('Mathematica gave no number.'));
         return;
@@ -35,13 +38,13 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
     });
     return () => {
       stopListening();
-      void window.polylab.closeExpressionNotebook();
+      void mathematica.closeNotebook();
     };
   }, []);
 
   const openNotebook = async () => {
     setNotebook(t('Opening Mathematica ...'));
-    const problem = await window.polylab.openExpressionNotebook({
+    const problem = await mathematica!.openNotebook({
       title: t('PolyLab expression'),
       instruction: t('Type an expression below and press Ctrl+S. PolyLab takes the value of the last one.')
     });
@@ -112,14 +115,14 @@ export const CalculatorPopup: React.FC<CalculatorProps> = ({ initialExpression, 
                 </button>
             </div>
             <div className="mt-2 flex h-6 items-center justify-between gap-3 text-sm font-medium text-gray-500">
-                <button
+                {mathematica && <button
                     onClick={openNotebook}
                     className="menu-hover shrink-0 rounded bg-gray-200 px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-300"
                     title={t('Type the expression in a Mathematica notebook and press Ctrl+S there')}
                 >
                     Mathematica
-                </button>
-                <span className="truncate text-right">
+                </button>}
+                <span className="ml-auto truncate text-right">
                     {result ? `= ${parseFloat(result.value.toFixed(8))}` : expression.trim() && <span className="text-red-400">...</span>}
                 </span>
             </div>

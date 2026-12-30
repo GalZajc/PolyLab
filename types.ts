@@ -113,20 +113,24 @@ export interface ExactExportReport {
 
 declare global {
   interface Window {
-    // Provided by electron/preload.cjs
+    // Provided by electron/preload.cjs in the desktop app and by web/platform.ts on the website
     polylab: {
       toggleFullScreen: () => Promise<void>;
       /** `dark` gives white texts and buttons on it. */
       setTitleBar: (style: { color: string; dark: boolean }) => Promise<void>;
-      printSvg: (job: { svg: string; widthMm: number; heightMm: number }) => Promise<{ success: boolean; reason: string }>;
-      /** null when no file was chosen. */
-      exportExact: (job: { input: unknown; defaultName: string; title: string }) => Promise<ExactExportReport | null>;
-      cancelExportExact: () => Promise<void>;
-      onExportExactProgress: (listener: (text: string) => void) => () => void;
-      /** Returns what went wrong, or null. */
-      openExpressionNotebook: (texts: { title: string; instruction: string }) => Promise<string | null>;
-      closeExpressionNotebook: () => Promise<void>;
-      onExpression: (listener: (result: { text?: string; value?: number; error?: string }) => void) => () => void;
+      /** Opens the print dialog for a page made by utils/printPage.ts. */
+      printPage: (job: { html: string; widthMm: number; heightMm: number }) => Promise<void>;
+      /** Missing on the website, because Mathematica runs on the computer. */
+      mathematica?: {
+        /** null when no file was chosen. */
+        exportExact: (job: { input: unknown; defaultName: string; title: string }) => Promise<ExactExportReport | null>;
+        cancelExport: () => Promise<void>;
+        onExportProgress: (listener: (text: string) => void) => () => void;
+        /** Returns what went wrong, or null. */
+        openNotebook: (texts: { title: string; instruction: string }) => Promise<string | null>;
+        closeNotebook: () => Promise<void>;
+        onExpression: (listener: (result: { text?: string; value?: number; error?: string }) => void) => () => void;
+      };
     };
   }
 }
