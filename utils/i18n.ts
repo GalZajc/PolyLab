@@ -34,7 +34,7 @@ const SLOVENIAN = {
   // ---- Tutorial ----
   'Tutorial': 'Vodnik',
   'Learn PolyLab step by step?': 'Spoznaš PolyLab po korakih?',
-  'You try every tool on a small example and fold a few Platonic and Archimedean solids. It takes 10 to 20 minutes. You can stop at any time and continue later.': 'Vsako orodje preizkusiš na majhnem primeru in sestaviš nekaj platonskih in arhimedskih teles. Traja 10 do 20 minut. Kadarkoli lahko prekineš in nadaljuješ pozneje.',
+  'A puzzle for every tool, with Platonic, Archimedean and stranger solids. It takes about 20 minutes. You can stop at any time and continue later.': 'Uganka za vsako orodje, s platonskimi, arhimedskimi in bolj nenavadnimi telesi. Traja približno 20 minut. Kadarkoli lahko prekineš in nadaljuješ pozneje.',
   'Your nets come back when you close the tutorial.': 'Ko vodnik zapreš, se vrnejo tvoje mreže.',
   'Do not show this again (it stays in the settings)': 'Ne prikaži več (na voljo ostane v nastavitvah)',
   'Later': 'Pozneje',
@@ -50,7 +50,10 @@ const SLOVENIAN = {
   'Finish': 'Končaj',
   'Triangles': 'Trikotniki',
   'Squares': 'Kvadrati',
+  'Trapezoids': 'Trapezi',
+  'Pentagons': 'Petkotniki',
   'Hexagons': 'Šestkotniki',
+  'Drag to turn it': 'Vrti z vlečenjem',
 
   // ---- What the website cannot do ----
   'This only works in the desktop app': 'To deluje samo v namiznem programu',
@@ -185,6 +188,8 @@ const SLOVENIAN = {
   'Background Click Exits Active Tool': 'Klik na ozadje zapusti orodje',
   'Hide Regular 3/4/5/6-Gon Buttons': 'Skrij gumbe za pravilne 3/4/5/6-kotnike',
   'Hide The Button For The 3D View': 'Skrij gumb za 3D pogled',
+  'Thickness Of Edges In 2D': 'Debelina robov v 2D',
+  'Thickness Of Edges In 3D': 'Debelina robov v 3D',
   'Thickness Of Marked Edges In 2D': 'Debelina označenih robov v 2D',
   'Size Of Marked Vertices In 2D': 'Velikost označenih oglišč v 2D',
   'Thickness Of Marked Edges In 3D': 'Debelina označenih robov v 3D',

@@ -1,7 +1,7 @@
 
-import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { TrackballControls } from '@react-three/drei';
+import { Line, TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { PolyNet, PlacedFace, MagnetVertex, MarkedEdge, ToolName } from '../types';
 import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
@@ -66,6 +66,7 @@ interface Viewer3DProps {
   /** Moves the camera back until the whole body is visible, once per nonce. */
   fitRequest?: { nonce: number } | null;
   /** Radii of the marks of all tools, where an ordinary edge is 60 long. */
+  edgeWidth: number; // px
   edgeMarkRadius: number;
   vertexMarkRadius: number;
   /** Shows the marks also where a face covers them. */
@@ -77,10 +78,15 @@ interface Viewer3DProps {
 
 const FIELD_OF_VIEW = 45;
 const EDGE_PICK_RADIUS = 3; // where an ordinary edge is 60 long
+const CLOSE_PICK = 300; // from closer than this the place to click an edge keeps its size on the screen, so that tiny faces can be hit
+const START_DISTANCE = 500; // of the camera. From here the marks are as large as the settings say, and they keep that size on the screen
+const NEAR = 1; // everything closer to the camera is not drawn; less when the pivot is close
 const VERTEX_PICK_RADIUS = 5;
 const CANDIDATE_PICK_RADIUS = 3.2;
 const CANDIDATE_SIZE = 0.64; // of the magnet's points, relative to marked vertices
 const HOVERED_CANDIDATE_SIZE = 0.96;
+const PLAIN_LINE_WIDTH = 1; // px, the only one that the graphics card draws by itself and so the fastest
+const GUIDE_WIDTH = 1.6; // px, of the circles that the magnet shows
 
 const MarkStyleContext = React.createContext({ edgeRadius: 1.5, vertexRadius: 5, throughFaces: false });
 
@@ -129,10 +135,11 @@ const FaceMesh = React.memo<{
     isSelected: boolean,
     isDimmed: boolean,
     isHovered: boolean, 
+    edgeWidth: number,
     onHover: (id: string | null) => void,
     onSelect?: (id: string, multi: boolean) => void,
     onMiddleClick?: (id: string) => void
-}>(({ face, color, worldMatrix, isSelected, isDimmed, isHovered, onHover, onSelect, onMiddleClick }) => {
+}>(({ face, color, worldMatrix, isSelected, isDimmed, isHovered, edgeWidth, onHover, onSelect, onMiddleClick }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
@@ -157,6 +164,7 @@ const FaceMesh = React.memo<{
   }, [worldMatrix]);
 
   const materialProps = useMemo(() => normalizeFaceColor(color), [color]);
+  const outline = useMemo(() => [...face.def.vertices, face.def.vertices[0]].map(({ x, y }): [number, number, number] => [x, y, 0]), [face.def.vertices]);
 
   return (
     <group matrixAutoUpdate={false} matrix={matrix}>
@@ -215,13 +223,69 @@ const FaceMesh = React.memo<{
             emissiveIntensity={1}
         />
       </mesh>
-      <lineSegments renderOrder={2}>
-        <edgesGeometry args={[geometry]} />
-        <lineBasicMaterial color="black" linewidth={2} depthWrite={false} transparent opacity={isDimmed ? 0.18 : 1} />
-      </lineSegments>
+      {edgeWidth === PLAIN_LINE_WIDTH ? (
+        <lineSegments renderOrder={2} raycast={() => null}>
+          <edgesGeometry args={[geometry]} />
+          <lineBasicMaterial color="black" depthWrite={false} transparent opacity={isDimmed ? 0.18 : 1} />
+        </lineSegments>
+      ) : (
+        <Line points={outline} color="black" lineWidth={edgeWidth} depthWrite={false} transparent opacity={isDimmed ? 0.18 : 1} renderOrder={2} raycast={() => null} />
+      )}
     </group>
   );
 });
+
+const MARK_SIDES = 12;
+
+/** How much something has to be scaled here to look as large as from the starting distance. */
+const getScreenScale = (camera: THREE.Camera, position: THREE.Vector3) => {
+  const depth = -position.clone().applyMatrix4(camera.matrixWorldInverse).z;
+  return Math.max(depth, 0) / START_DISTANCE;
+};
+
+/** The mark of a selected edge. Its ends grow with their distance from the camera, so it is equally thick on the screen everywhere. */
+const EdgeMark: React.FC<{ curve: THREE.LineCurve3; color: string }> = ({ curve, color }) => {
+  const { edgeRadius } = useContext(MarkStyleContext);
+  const geometry = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, MARK_SIDES, 1, true), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const { side, up, corners } = useMemo(() => {
+    const along = curve.v2.clone().sub(curve.v1).normalize();
+    const side = new THREE.Vector3(1, 0, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along));
+    const { position } = new THREE.CylinderGeometry(1, 1, 1, MARK_SIDES, 1, true).attributes;
+    return { side, up: side.clone().cross(along), corners: Array.from({ length: position.count }, (_, i) => [position.getX(i), position.getY(i), position.getZ(i)]) };
+  }, [curve]);
+  useFrame(({ camera }) => {
+    // The part behind the camera has no size on the screen.
+    const ends = [curve.v1, curve.v2].map(end => end.clone().applyMatrix4(camera.matrixWorldInverse));
+    const near = (camera as THREE.PerspectiveCamera).near / 2;
+    const places = ends.map((end, k) => {
+      const other = ends[1 - k];
+      const share = -end.z >= near || -other.z <= near ? 0 : (near + end.z) / (end.z - other.z);
+      return curve.getPoint(k === 0 ? share : 1 - share);
+    });
+    const radii = places.map(place => edgeRadius * getScreenScale(camera, place));
+    const { position } = geometry.attributes;
+    corners.forEach(([x, y, z], i) => {
+      const k = y < 0 ? 0 : 1;
+      const { x: px, y: py, z: pz } = places[k];
+      const [a, b] = [x * radii[k], z * radii[k]];
+      position.setXYZ(i, px + a * side.x + b * up.x, py + a * side.y + b * up.y, pz + a * side.z + b * up.z);
+    });
+    position.needsUpdate = true;
+  });
+  return (
+    <mesh geometry={geometry} renderOrder={4} raycast={() => null} frustumCulled={false}>
+      <MarkMaterial color={color} opacity={0.8} />
+    </mesh>
+  );
+};
+
+/** Its children keep their size on the screen at any zoom. */
+const ScreenSized: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => groupRef.current?.children.forEach(child => child.scale.setScalar(Math.max(getScreenScale(camera, child.position), 1e-9))));
+  return <group ref={groupRef}>{children}</group>;
+};
 
 const EdgeMesh = React.memo<{ 
   start: {x:number,y:number,z:number}, 
@@ -238,7 +302,6 @@ const EdgeMesh = React.memo<{
   selectedColor?: string
 }>(({ start, end, isSelected, isHovered, faceId, edgeIndex, connId, onClick, onHover, interactive = true, color, selectedColor = "#dc2626" }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const { edgeRadius } = useContext(MarkStyleContext);
   const curve = useMemo(() => new THREE.LineCurve3(new THREE.Vector3(start.x, start.y, start.z), new THREE.Vector3(end.x, end.y, end.z)), [start, end]);
   
   // Determine color: Custom override > Selected (Red) > Hovered (Orange) > Default (Black/Invisible)
@@ -249,11 +312,20 @@ const EdgeMesh = React.memo<{
       else finalColor = "black";
   }
   
-  // The thicker tube is never drawn and only makes the edge easy to pick.
   const isVisible = isSelected || isHovered || !!color;
+
+  // The edge is easy to pick, as if it were a thicker tube.
+  const pick = useCallback(function (this: THREE.Object3D, raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
+    const point = new THREE.Vector3();
+    const offset = Math.sqrt(raycaster.ray.distanceSqToSegment(curve.v1, curve.v2, point));
+    const depth = point.distanceTo(raycaster.ray.origin);
+    const radius = EDGE_PICK_RADIUS * Math.min(1, depth / CLOSE_PICK);
+    if (offset <= radius) hits.push({ distance: depth - Math.sqrt(radius ** 2 - offset ** 2), point, object: this });
+  }, [curve]);
 
   return (
     <mesh 
+        raycast={pick}
         renderOrder={4}
         onPointerDown={interactive ? ((e: any) => {
             if (e.nativeEvent.button !== 0) return;
@@ -296,14 +368,8 @@ const EdgeMesh = React.memo<{
             onHover(null); 
         }) : undefined}
     >
-       <tubeGeometry args={[curve, 1, EDGE_PICK_RADIUS, 8, false]} />
        <meshBasicMaterial visible={false} />
-       {isVisible && (
-         <mesh renderOrder={4} raycast={() => null}>
-           <tubeGeometry args={[curve, 1, edgeRadius, 12, false]} />
-           <MarkMaterial color={finalColor} opacity={0.8} />
-         </mesh>
-       )}
+       {isVisible && <EdgeMark curve={curve} color={finalColor} />}
     </mesh>
   );
 });
@@ -381,26 +447,22 @@ const CircleGuide: React.FC<{
   radius: number;
   color: string;
 }> = ({ center, axisDirection, radius, color }) => {
-  const curve = useMemo(() => {
+  const points = useMemo(() => {
     const axis = new THREE.Vector3(axisDirection.x, axisDirection.y, axisDirection.z).normalize();
     const fallback = Math.abs(axis.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
     const basisX = new THREE.Vector3().crossVectors(axis, fallback).normalize();
     const basisY = new THREE.Vector3().crossVectors(axis, basisX).normalize();
     const circleRadius = Math.max(radius, 0.0001);
-    const points = Array.from({ length: 65 }, (_, index) => {
-      const angle = (index / 64) * Math.PI * 2;
+    return Array.from({ length: 97 }, (_, index) => {
+      const angle = (index / 96) * Math.PI * 2;
       return new THREE.Vector3(center.x, center.y, center.z)
         .addScaledVector(basisX, Math.cos(angle) * circleRadius)
         .addScaledVector(basisY, Math.sin(angle) * circleRadius);
     });
-    return new THREE.CatmullRomCurve3(points, true);
   }, [axisDirection.x, axisDirection.y, axisDirection.z, center.x, center.y, center.z, radius]);
 
   return (
-    <mesh renderOrder={7}>
-      <tubeGeometry args={[curve, 96, 0.35, 6, true]} />
-      <meshBasicMaterial color={color} transparent opacity={0.8} depthWrite={false} />
-    </mesh>
+    <Line points={points} color={color} lineWidth={GUIDE_WIDTH} transparent opacity={0.8} depthWrite={false} renderOrder={7} raycast={() => null} />
   );
 };
 
@@ -442,35 +504,41 @@ const PivotOverlay: React.FC<{
   controlsRef: React.RefObject<any>;
   active: boolean;
 }> = ({ controlsRef, active }) => {
-  const [target, setTarget] = React.useState(() => new THREE.Vector3());
-
-  useFrame(() => {
-    if (!active || !controlsRef.current) return;
-    const nextTarget = controlsRef.current.target as THREE.Vector3;
-    if (!nextTarget) return;
-    setTarget(previous => {
-      if (previous.distanceToSquared(nextTarget) < 0.01) return previous;
-      return nextTarget.clone();
-    });
+  const groupRef = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => {
+    const target = controlsRef.current?.target as THREE.Vector3 | undefined;
+    if (!target || !groupRef.current) return;
+    groupRef.current.position.copy(target);
+    groupRef.current.scale.setScalar(getScreenScale(camera, target));
   });
 
   if (!active) return null;
 
-  const axisLength = 80;
   return (
-    <group>
-      <AxisTube start={new THREE.Vector3(target.x - axisLength, target.y, target.z)} end={new THREE.Vector3(target.x + axisLength, target.y, target.z)} color="#ef4444" />
-      <AxisTube start={new THREE.Vector3(target.x, target.y - axisLength, target.z)} end={new THREE.Vector3(target.x, target.y + axisLength, target.z)} color="#22c55e" />
-      <AxisTube start={new THREE.Vector3(target.x, target.y, target.z - axisLength)} end={new THREE.Vector3(target.x, target.y, target.z + axisLength)} color="#3b82f6" />
+    <group ref={groupRef}>
+      {PIVOT_AXES.map(({ start, end, color }) => <AxisTube key={color} start={start} end={end} color={color} />)}
     </group>
   );
 };
+const PIVOT_MOVED = 1e-3;
+const PIVOT_AXIS = 80;
+const PIVOT_AXES = [
+  { direction: new THREE.Vector3(1, 0, 0), color: '#ef4444' },
+  { direction: new THREE.Vector3(0, 1, 0), color: '#22c55e' },
+  { direction: new THREE.Vector3(0, 0, 1), color: '#3b82f6' }
+].map(({ direction, color }) => ({ start: direction.clone().multiplyScalar(-PIVOT_AXIS), end: direction.clone().multiplyScalar(PIVOT_AXIS), color }));
 
 // Draws every frame. While frozen, once per size is enough: the last picture stays on the canvas.
-const SceneRenderer: React.FC<{ isFrozenRef: React.RefObject<boolean> }> = ({ isFrozenRef }) => {
+const SceneRenderer: React.FC<{ isFrozenRef: React.RefObject<boolean>; controlsRef: React.RefObject<any> }> = ({ isFrozenRef, controlsRef }) => {
   const drawnWidthRef = useRef(0);
   useFrame(({ gl, scene, camera, size }) => {
     if (isFrozenRef.current && size.width === drawnWidthRef.current) return;
+    const target = controlsRef.current?.target as THREE.Vector3 | undefined;
+    const near = target ? Math.min(NEAR, camera.position.distanceTo(target) / 20) : NEAR;
+    if ((camera as THREE.PerspectiveCamera).near !== near) {
+      (camera as THREE.PerspectiveCamera).near = near;
+      (camera as THREE.PerspectiveCamera).updateProjectionMatrix();
+    }
     gl.render(scene, camera);
     drawnWidthRef.current = size.width;
   }, 1); // a positive priority replaces the automatic drawing
@@ -528,12 +596,13 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
-  edgeMarkRadius, vertexMarkRadius, marksThroughFaces, pivotInCentroid, isFrozenRef
+  edgeWidth, edgeMarkRadius, vertexMarkRadius, marksThroughFaces, pivotInCentroid, isFrozenRef
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
   const [controls, setControls] = React.useState<any>(null); // they appear only after the first render
   const hasOrbitedRef = useRef(false);
+  const followedPivotRef = useRef<{ nonce: number; center: THREE.Vector3 } | null>(null); // the last face that was clicked with the wheel
   const pivotTargetsByRootRef = useRef<Record<string, THREE.Vector3>>({});
   const lastStoredTargetRef = useRef<THREE.Vector3 | null>(null);
   const lastEmptyClickTimeRef = useRef(0);
@@ -585,6 +654,30 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   // The middle of the whole surface, null when the pivot does not follow it.
   const centroid = useMemo(() => (pivotInCentroid ? getSurfaceCentroid(layout.items) : null), [layout.items, pivotInCentroid]);
 
+  // The body lies in the frame of its root face. When another face of the same body becomes the root, the camera moves along,
+  // so that nothing changes on the screen. A pivot that was not chosen by the user goes to the middle of the body again.
+  const previousRootRef = useRef<{ rootId: string; matrices: Record<string, Mat4>; middle: THREE.Vector3 } | null>(null);
+  useLayoutEffect(() => {
+    const previous = previousRootRef.current;
+    previousRootRef.current = rootId ? { rootId, matrices: layout.matrices, middle: defaultPivotTarget } : null;
+    const controls = controlsRef.current;
+    if (!previous || !rootId || !controls || previous.rootId === rootId || !previous.matrices[rootId] || !layout.matrices[rootId]) return;
+    const toMatrix = (rows: Mat4) => new THREE.Matrix4().fromArray(rows).transpose();
+    const move = toMatrix(layout.matrices[rootId]).multiply(toMatrix(previous.matrices[rootId]).invert());
+    const camera = controls.object as THREE.PerspectiveCamera;
+    const isPivotChosen = controls.target.distanceTo(previous.middle) > PIVOT_MOVED;
+    camera.position.applyMatrix4(move);
+    camera.up.transformDirection(move);
+    controls.target.applyMatrix4(move);
+    if (!isPivotChosen) {
+      camera.position.add(defaultPivotTarget).sub(controls.target);
+      controls.target.copy(defaultPivotTarget);
+    }
+    camera.lookAt(controls.target);
+    pivotTargetsByRootRef.current[rootId] = controls.target.clone();
+    if (followedPivotRef.current) followedPivotRef.current.center.applyMatrix4(move);
+  }, [defaultPivotTarget, layout.matrices, rootId]);
+
   useEffect(() => {
     if (!controlsRef.current || !rootId) return;
     const savedTarget = centroid || pivotTargetsByRootRef.current[rootId] || defaultPivotTarget;
@@ -599,12 +692,14 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     pivotTargetsByRootRef.current[rootId] = savedTarget.clone();
   }, [centroid, controls, defaultPivotTarget, rootId]);
 
-  const answeredPivotRef = useRef<number | null>(null);
   useEffect(() => {
     if (!pivotRequest || pivotRequest.faceId === '' || !controlsRef.current) return;
     const center = faceCenters[pivotRequest.faceId];
-    if (!center || (pivotInCentroid && answeredPivotRef.current === pivotRequest.nonce)) return;
-    answeredPivotRef.current = pivotRequest.nonce;
+    if (!center) return;
+    const followed = followedPivotRef.current;
+    // While the net is being folded the pivot stays in its face, but not after the user moved it away.
+    if (followed?.nonce === pivotRequest.nonce && (pivotInCentroid || followed.center.distanceTo(controlsRef.current.target) > PIVOT_MOVED)) return;
+    followedPivotRef.current = { nonce: pivotRequest.nonce, center: new THREE.Vector3(center.x, center.y, center.z) };
     controlsRef.current.target.set(center.x, center.y, center.z);
     if (controlsRef.current.target0?.copy) {
       controlsRef.current.target0.copy(controlsRef.current.target);
@@ -635,8 +730,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   };
 
   useEffect(() => {
-    if (fitRequest && controlsRef.current) setCameraDistance(controlsRef.current, getFitDistance(controlsRef.current));
-  }, [fitRequest?.nonce]);
+    if (fitRequest && controls) setCameraDistance(controls, getFitDistance(controls));
+  }, [fitRequest?.nonce, controls]);
 
   const patchedControlsRef = useRef<any>(null);
   const restoreControlsRef = useRef<(() => void) | null>(null);
@@ -962,7 +1057,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
         resize={{ debounce: 0 }}
         className="shrink-0 [&>div]:flex [&>div]:justify-center [&_canvas]:shrink-0"
         style={{ width: 'var(--view3d-width, 100%)' }}
-        camera={{ position: [0, 0, -500], up: [0, -1, 0], fov: FIELD_OF_VIEW, near: 1, far: 200000 }}
+        camera={{ position: [0, 0, -START_DISTANCE], up: [0, -1, 0], fov: FIELD_OF_VIEW, near: NEAR, far: 200000 }}
         onPointerMissed={handleEmptyPointerMissed}
       >
         <color attach="background" args={[backgroundColor]} />
@@ -979,7 +1074,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
           zoomSpeed={1.3}
           panSpeed={1.1}
         />
-        <SceneRenderer isFrozenRef={isFrozenRef} />
+        <SceneRenderer controlsRef={controlsRef} isFrozenRef={isFrozenRef} />
         <PlanViewCamera
           controlsRef={controlsRef}
           hasOrbitedRef={hasOrbitedRef}
@@ -999,6 +1094,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                     isSelected={selectedFaceIds.has(item.face.id)}
                    isDimmed={isPanning}
                    isHovered={hoveredFaceId === item.face.id}
+                   edgeWidth={edgeWidth}
                    onHover={handlers.hoverFace}
                    onSelect={handlers.selectFace}
                    onMiddleClick={handlers.pivotFace}
@@ -1024,6 +1120,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
               />
               );
             })}
+            <ScreenSized>
             {picksMagnetVertices && magnetVertexEntries.map(vertex => (
               <VertexMesh
                 key={vertex.key}
@@ -1040,6 +1137,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 onClick={() => onMagnetSelectVertex?.(vertex.faceId, vertex.vertexIndex)}
               />
             ))}
+            </ScreenSized>
             {activeTool === 'magnet' && magnetGuidePreview?.circles.map((circle, index) => (
               <CircleGuide
                 key={`magnet-circle-${index}`}
@@ -1050,7 +1148,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
               />
             ))}
             {activeTool === 'magnet' && magnetGuidePreview?.candidates.map((candidate, candidateIndex) => (
-              <group key={`magnet-candidate-${candidateIndex}`}>
+              <ScreenSized key={`magnet-candidate-${candidateIndex}`}>
                 {candidate.points.map((point, pointIndex) => (
                   <MagnetCandidatePoint
                     key={`magnet-point-${candidateIndex}-${pointIndex}`}
@@ -1065,7 +1163,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                     onClick={candidateIndex === selectedMagnetGuideIndex ? undefined : () => onSelectMagnetGuideIndex?.(candidateIndex)}
                   />
                 ))}
-              </group>
+              </ScreenSized>
             ))}
         </group>
         </MarkStyleContext.Provider>

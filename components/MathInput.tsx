@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { evaluateExact } from '../utils/expression';
 
 interface MathInputProps {
@@ -7,6 +8,8 @@ interface MathInputProps {
   /** exact is the typed expression for Mathematica, null for a number copied with many digits. */
   onChange: (value: number, exact: string | null) => void;
   onCommit: () => void;
+  /** Enter on the number that was shown already. */
+  onConfirm?: () => void;
   className?: string;
 }
 
@@ -15,7 +18,7 @@ const formatNumber = (value: number) => {
   return value.toPrecision(17);
 };
 
-export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit, className }) => {
+export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit, onConfirm, className }) => {
   const [strVal, setStrVal] = useState(formatNumber(value));
   const [error, setError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +47,8 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onCommit,
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
+      // Ready before the blur, which commits it.
+      if (onConfirm && strVal === formatNumber(value)) flushSync(onConfirm);
       e.currentTarget.blur(); // Triggers onBlur
     }
     // Prevent app-level shortcuts (like arrow keys for rotation) while typing

@@ -40,6 +40,25 @@ body {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25'%3E%3Cpath d='M12.5 1v9M12.5 15v9M1 12.5h9M15 12.5h9' stroke='white' stroke-width='3' stroke-linecap='square'/%3E%3Cpath d='M12.5 1v9M12.5 15v9M1 12.5h9M15 12.5h9M12 12.5h1' stroke='black'/%3E%3C/svg%3E") 12 12, crosshair;
 }
 
+/* The window of the tutorial, until it is noticed. */
+@keyframes tutorial-flash {
+  from {
+    outline-color: #f59e0b;
+    box-shadow: 0 0 60px 24px rgb(245 158 11 / 0.75);
+    filter: none;
+  }
+  to {
+    outline-color: transparent;
+    box-shadow: 0 0 0 0 rgb(245 158 11 / 0);
+    filter: brightness(0.75);
+  }
+}
+
+.tutorial-flash {
+  outline: 5px solid transparent;
+  animation: tutorial-flash 0.4s ease-in-out infinite alternate;
+}
+
 button,
 input,
 select,

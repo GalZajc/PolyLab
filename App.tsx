@@ -1010,6 +1010,14 @@ const App: React.FC = () => {
     setNet(withFoldAngle(val, exact));
   };
 
+  /** Several edges can have different angles. The shown one, of the first edge, is then given to all of them. */
+  const handleFoldConfirm = () => {
+    const shown = displayedConnection;
+    if (!shown || net.connections.every(conn => !selectedConnIds.has(conn.id) || conn.foldAngle === shown.foldAngle)) return;
+    setLastMagnetAction(null);
+    setNet({ ...net, connections: net.connections.map(conn => (selectedConnIds.has(conn.id) ? { ...conn, foldAngle: shown.foldAngle, exactAngle: shown.exactAngle } : conn)) });
+  };
+
   const handleFoldCommit = () => pushHistory(net);
   
   useEffect(() => {
@@ -2093,6 +2101,7 @@ const App: React.FC = () => {
               customBackgroundColor={customThemeColors.canvas2d}
               groupColors={groupColors}
               fitRequest={fitRequest}
+              edgeWidth={otherSettings.edgeWidth2D}
               edgeMarkWidth={otherSettings.edgeMarkWidth2D}
               vertexMarkRadius={otherSettings.vertexMarkRadius2D}
             />
@@ -2137,6 +2146,7 @@ const App: React.FC = () => {
                     customBackgroundColor={customThemeColors.view3d}
                     faceColors={groupColors}
                     fitRequest={fitRequest}
+                    edgeWidth={otherSettings.edgeWidth3D}
                     edgeMarkRadius={otherSettings.edgeMarkRadius}
                     vertexMarkRadius={otherSettings.vertexMarkRadius}
                     marksThroughFaces={otherSettings.marksThroughFaces}
@@ -2168,6 +2178,7 @@ const App: React.FC = () => {
                             value={displayFoldAngle}
                             onChange={handleFoldChange}
                             onCommit={handleFoldCommit}
+                            onConfirm={handleFoldConfirm}
                             className="w-44"
                           />
                           <span className="text-xs text-gray-500 ml-1 mr-2">{t('deg')}</span>

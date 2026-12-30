@@ -16,15 +16,16 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 ## Tutorial
 
-At the first start PolyLab offers a tutorial of 10 to 20 minutes: 33 small steps with every tool, each checked by the program, and exercises that show a solid to fold. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
+At the first start PolyLab offers a tutorial of about 20 minutes: 28 short puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
 
-The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`. The tutorial is loaded only when it is shown.
+The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts` and the chain of rings in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
 
 ## Views And Editing
 
 - 2D view is the main net editor.
 - 3D view shows the currently focused connected net and supports inspection, selection, pivot picking, and magnet previews.
-- Middle click on a face sets the 3D pivot.
+- Middle click on a face sets the 3D pivot, dragging with the wheel moves it. A setting keeps it in the centroid of the net.
+- 2D zooms in up to 5000 times. Edges, marks and axes keep their thickness on the screen at any zoom, in 2D and in 3D; the thicknesses are in Settings.
 - Shift+Enter toggles the 3D pane by default.
 - F11 hides the title bar and shows PolyLab on the full screen; F11 again brings it back.
 - Most tools work in both views, including face and edge selection.

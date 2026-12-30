@@ -10,7 +10,7 @@ import {
   FIXED_SHORTCUTS,
   SHORTCUT_ACTIONS
 } from '../utils/shortcuts';
-import { EDGE_MARK_2D_RANGE, EDGE_MARK_RANGE, OtherSettings, VERTEX_MARK_2D_RANGE, VERTEX_MARK_RANGE } from '../utils/settings';
+import { EDGE_MARK_2D_RANGE, EDGE_MARK_RANGE, EDGE_WIDTH_RANGE, OtherSettings, VERTEX_MARK_2D_RANGE, VERTEX_MARK_RANGE } from '../utils/settings';
 import { t } from '../utils/i18n';
 import { ColorPickerPopup } from './ColorPickerPopup';
 
@@ -26,6 +26,8 @@ const SWITCHES = [
   ['pivotInCentroid', 'Keep The 3D Pivot In The Centroid Of The Net']
 ] as const;
 const SLIDERS = [
+  ['edgeWidth2D', 'Thickness Of Edges In 2D', EDGE_WIDTH_RANGE],
+  ['edgeWidth3D', 'Thickness Of Edges In 3D', EDGE_WIDTH_RANGE],
   ['edgeMarkWidth2D', 'Thickness Of Marked Edges In 2D', EDGE_MARK_2D_RANGE],
   ['vertexMarkRadius2D', 'Size Of Marked Vertices In 2D', VERTEX_MARK_2D_RANGE],
   ['edgeMarkRadius', 'Thickness Of Marked Edges In 3D', EDGE_MARK_RANGE],

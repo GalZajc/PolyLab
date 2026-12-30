@@ -1,17 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { Language, PolyNet } from '../types';
 import { t, TextKey } from '../utils/i18n';
 import { formatShortcut, ShortcutAction, ShortcutDefinition } from '../utils/shortcuts';
-import { getSolid, hasSolid } from '../utils/tutorialSolids';
+import { getSolid, hasSolid, Solid, SolidName } from '../utils/tutorialSolids';
 import { StepProgress, TUTORIAL_STEPS, TutorialState } from '../utils/tutorialSteps';
 import { loadTutorialState, saveTutorialState } from '../utils/tutorialState';
-import { SolidPicture } from './SolidPicture';
+import { NetPicture, SolidPicture } from './SolidPicture';
 
 // ---- Parameters ----
 const CHECK_INTERVAL = 250; // ms
 const WINDOW_MARGIN = 12;   // px
 const BOTTOM_BAR_HEIGHT = 56;
+const PICTURE_SIZE = 150;
 
 interface TutorialProps {
   state: TutorialState;
@@ -31,24 +32,29 @@ const mainButton = `${button} bg-blue-600 text-white hover:bg-blue-700`;
 // Focus stays on the canvas, because Enter confirms the magnets.
 const keepFocus = (event: React.MouseEvent) => event.preventDefault();
 
-const describeFaces = (sizes: number[]) => {
-  const names: Record<number, TextKey> = { 3: 'Triangles', 4: 'Squares', 6: 'Hexagons' };
+const describeFaces = ({ faces }: Solid, name: SolidName) => {
+  const names: Record<number, TextKey> = { 3: 'Triangles', 4: name === 'spikedTetrahedron' ? 'Trapezoids' : 'Squares', 5: 'Pentagons', 6: 'Hexagons' };
+  const sizes = faces.map(face => face.length);
   return [...new Set(sizes)].sort((a, b) => a - b).map(size => `${t(names[size])}: ${sizes.filter(other => other === size).length}`).join(', ');
 };
 
-/** Leads through all tools with small tasks and looks whether they are done. It only reads the state of the app and gives it the nets to start with. */
+/** Leads through all tools with small puzzles and looks whether they are solved. It only reads the state of the app and gives it the nets to start with. */
 const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguageChange, shortcuts, onScene, onClose }) => {
   const [stored] = useState(loadTutorialState);
   const [stepIndex, setStepIndex] = useState<number | null>(null); // null = the question at the start
   const [isDone, setIsDone] = useState(false);
   const [hides, setHides] = useState(false);
   const [mark, setMark] = useState<DOMRect | null>(null);
-  const [shift, setShift] = useState({ x: 0, y: 0 }); // where the user dragged the window
+  const [shift, setShift] = useState({ x: 0, y: 0 }); // where the user dragged the window, for all steps
+  const [flashes, setFlashes] = useState(false); // until the window is moved, and only when the tutorial begins
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const progressRef = useRef<StepProgress | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const onSceneRef = useRef(onScene);
+  onSceneRef.current = onScene;
   const step = stepIndex === null ? null : TUTORIAL_STEPS[stepIndex];
+  const netPicture = useMemo(() => step?.netPicture?.(), [step]);
   const continued = TUTORIAL_STEPS.findIndex(other => other.id === stored.step);
 
   const start = (index: number, isRestart = false) => {
@@ -59,7 +65,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
     progressRef.current = { start: net, fewestFaces: Infinity, pressed: new Set(), openSection: null };
     setIsDone(false);
     setMark(null);
-    if (index !== stepIndex) setShift({ x: 0, y: 0 });
+    setFlashes(index === 0 && stepIndex === null);
     setStepIndex(index);
     saveTutorialState({ isHidden: hides || index === TUTORIAL_STEPS.length - 1, step: index === TUTORIAL_STEPS.length - 1 ? null : next.id });
   };
@@ -73,7 +79,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
   useEffect(() => {
     if (!step) return;
     let checkedNet: PolyNet | null = null;
-    let hasGoal = false;
+    let isSolved = false;
     const findButton = () => (step.button ? document.querySelector(`[aria-label^="${CSS.escape(t(step.button))}"]`) : null);
     // In a low window the toolbar moves with the wheel.
     const button = findButton();
@@ -85,11 +91,15 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
       const current = stateRef.current;
       progress.fewestFaces = Math.min(progress.fewestFaces, Object.keys(current.net.faces).length);
       progress.openSection = document.querySelector('[data-section][aria-expanded="true"]')?.getAttribute('data-section') ?? null;
-      if (step.goal && checkedNet !== current.net) {
-        checkedNet = current.net;
-        hasGoal = hasSolid(current.net, step.goal);
-      }
-      if (step.goal ? hasGoal : step.isDone!(current, progress)) setIsDone(true);
+      if (step.fold || (step.goal && !step.isDone)) {
+        if (checkedNet !== current.net) {
+          checkedNet = current.net;
+          const folded = !isSolved && step.fold?.(current.net);
+          if (folded) onSceneRef.current(folded, true);
+          isSolved ||= !!folded || hasSolid(current.net, step.goal!);
+        }
+      } else isSolved = !!step.isDone?.(current, progress);
+      if (isSolved) setIsDone(true);
       const rect = findButton()?.getBoundingClientRect() ?? null;
       setMark(before => (before?.x === rect?.x && before?.y === rect?.y ? before : rect));
     };
@@ -121,7 +131,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
               ))}
             </span>
           </div>
-          <p>{t('You try every tool on a small example and fold a few Platonic and Archimedean solids. It takes 10 to 20 minutes. You can stop at any time and continue later.')}</p>
+          <p>{t('A puzzle for every tool, with Platonic, Archimedean and stranger solids. It takes about 20 minutes. You can stop at any time and continue later.')}</p>
           {Object.keys(state.net.faces).length > 0 && <p>{t('Your nets come back when you close the tutorial.')}</p>}
           <label className="flex items-center gap-2 text-xs text-gray-500">
             <input type="checkbox" checked={hides} onChange={event => setHides(event.target.checked)} />
@@ -154,7 +164,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
         role="dialog"
         aria-label={t('Tutorial')}
         onMouseDown={keepFocus}
-        className={`menu-panel fixed z-[85] w-[21rem] max-w-[calc(100vw-5rem)] overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-700 shadow-2xl ${theme}`}
+        className={`menu-panel fixed z-[85] w-[21rem] max-w-[calc(100vw-5rem)] overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-700 shadow-2xl ${theme} ${flashes ? 'tutorial-flash' : ''}`}
         style={{
           bottom: WINDOW_MARGIN + BOTTOM_BAR_HEIGHT,
           right: WINDOW_MARGIN, // the nets to click are on the left
@@ -173,6 +183,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
             // The bar it is dragged by never leaves the window.
             const x = Math.max(WINDOW_MARGIN, Math.min(window.innerWidth - WINDOW_MARGIN, event.clientX));
             const y = Math.max(WINDOW_MARGIN, Math.min(window.innerHeight - WINDOW_MARGIN, event.clientY));
+            setFlashes(false);
             setShift({ x: x - dragRef.current.x, y: y - dragRef.current.y });
           }}
           onLostPointerCapture={() => { dragRef.current = null; }}
@@ -182,8 +193,8 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" title={t('Close, and continue later')} aria-label={t('Close, and continue later')}><X size={16} /></button>
         </div>
         <div className="h-0.5 bg-blue-600" style={{ width: `${100 * (stepIndex! + 1) / TUTORIAL_STEPS.length}%` }} />
-        <div className="flex gap-3 px-3 py-2.5">
-          <p className="min-w-0 flex-1 leading-relaxed">
+        <div className="px-3 py-2.5">
+          <p className="leading-relaxed">
             {parts.map((part, index) => {
               if (part.startsWith('<')) return <b key={index}>{t(part.slice(1, -1) as TextKey)}</b>;
               if (!part.startsWith('{')) return part;
@@ -196,9 +207,12 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
             })}
           </p>
           {step.goal && (
-            <div className="w-28 shrink-0 text-center text-[11px] text-gray-500">
-              <SolidPicture solid={step.goal} className="h-28 w-28" />
-              {describeFaces(getSolid(step.goal).faces.map(face => face.length))}
+            <div className="mt-2 text-center text-[11px] text-gray-500">
+              <div className="mb-1 flex items-center justify-around">
+                <SolidPicture solid={step.goal} size={PICTURE_SIZE} title={t('Drag to turn it')} />
+                {netPicture && <NetPicture net={netPicture} size={PICTURE_SIZE} />}
+              </div>
+              {describeFaces(getSolid(step.goal), step.goal)}
             </div>
           )}
         </div>
@@ -209,8 +223,8 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
             <button type="button" onClick={() => start(stepIndex!, true)} className="rounded p-1.5 text-gray-400 hover:text-gray-600" title={t('Start this step again')} aria-label={t('Start this step again')}><RotateCcw size={15} /></button>
           )}
           {stepIndex! > 0 && <button type="button" onClick={() => start(stepIndex! - 1)} className={plainButton}>{t('Back')}</button>}
-          <button type="button" onClick={() => (isLast ? onClose() : start(stepIndex! + 1))} className={isDone ? mainButton : plainButton}>
-            {t(isLast ? 'Finish' : isDone ? 'Next' : 'Skip')}
+          <button type="button" onClick={() => (isLast ? onClose() : start(stepIndex! + 1))} className={isDone || step.isInfo ? mainButton : plainButton}>
+            {t(isLast ? 'Finish' : isDone || step.isInfo ? 'Next' : 'Skip')}
           </button>
         </div>
       </div>

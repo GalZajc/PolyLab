@@ -51,15 +51,17 @@ interface Canvas2DProps {
   groupColors?: Map<string, string> | null;
   /** Pans and zooms to these faces once per nonce. */
   fitRequest?: { faceIds: string[]; nonce: number } | null;
+  edgeWidth: number; // px
   edgeMarkWidth: number;
   vertexMarkRadius: number; // of a selected vertex
 }
 
 const SNAP_THRESHOLD = 20;
 const EDGE_HOVER_DISTANCE = 10; // px
+const VERTEX_CLICK_DISTANCE = 14; // px
 const EDGE_SHARE_OF_FACE = 0.35; // inside a face the link tools take only this part of the way to its middle as the edge
 const MIN_ZOOM = 0.02;
-const MAX_ZOOM = 5;
+const MAX_ZOOM = 5000; // the browser draws inaccurately beyond this
 const FIT_MARGIN = 40; // px
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
@@ -95,15 +97,15 @@ interface EdgeMark {
 }
 
 // Memoized, so that hovering or selecting redraws only the faces it changes. Imported nets can have thousands.
-const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: number; isSelected: boolean }>(
-  ({ face, fill, overlayOpacity, isSelected }) => {
+const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: number; isSelected: boolean; edgeWidth: number }>(
+  ({ face, fill, overlayOpacity, isSelected, edgeWidth }) => {
     const pts = face.def.vertices.map(v => `${v.x},${v.y}`).join(' ');
     return (
       <g
         transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}
         className="transition-transform duration-75"
       >
-        <polygon points={pts} fill={fill} stroke="#334155" strokeWidth={isSelected ? 1.5 : 1} />
+        <polygon points={pts} fill={fill} stroke="#334155" strokeWidth={edgeWidth * (isSelected ? 1.5 : 1)} vectorEffect="non-scaling-stroke" />
         {overlayOpacity > 0 && <polygon points={pts} fill="white" fillOpacity={overlayOpacity} pointerEvents="none" />}
       </g>
     );
@@ -127,7 +129,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
   picksMagnetVertices = false, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
-  theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeMarkWidth, vertexMarkRadius
+  theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeWidth, edgeMarkWidth, vertexMarkRadius
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const [pan, setPan] = useState({ x: 400, y: 300 });
@@ -237,7 +239,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   const getClickedVertex = (worldPos: Point2D) => {
     // The nearest one, because vertices that have to meet often lie close together.
     let nearest: MagnetVertex | null = null;
-    let nearestDistance = Math.max(6, 14 / zoom);
+    let nearestDistance = VERTEX_CLICK_DISTANCE / zoom;
     const faces = Object.values(net.faces) as PlacedFace[];
     for (let faceIndex = faces.length - 1; faceIndex >= 0; faceIndex -= 1) {
       const face = faces[faceIndex];
@@ -744,9 +746,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         fill={groupColors?.get(face.id) ?? face.def.color}
         overlayOpacity={isSelected ? 0.28 : hoveredFaceId === face.id ? 0.16 : 0}
         isSelected={isSelected}
+        edgeWidth={edgeWidth}
       />
     );
-  }), [net, selectedFaceIds, hoveredFaceId, groupColors]);
+  }), [net, selectedFaceIds, hoveredFaceId, groupColors, edgeWidth]);
 
   return (
     <div
@@ -805,7 +808,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                 {marks.map(({ edgeIndex, color, width }) => {
                   const v = vertices[edgeIndex];
                   const nextV = vertices[(edgeIndex + 1) % vertices.length];
-                  return <line key={edgeIndex} x1={v.x} y1={v.y} x2={nextV.x} y2={nextV.y} stroke={color} strokeWidth={width} strokeLinecap="round" />;
+                  return <line key={edgeIndex} x1={v.x} y1={v.y} x2={nextV.x} y2={nextV.y} stroke={color} strokeWidth={width} strokeLinecap="round" vectorEffect="non-scaling-stroke" />;
                 })}
               </g>
             );
@@ -821,10 +824,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                     key={idx}
                     cx={vertex.x}
                     cy={vertex.y}
-                    r={vertexMarkRadius * (isSelectedVertex ? 1 : isHoveredVertex ? 0.9 : 0.57)}
+                    r={vertexMarkRadius / zoom * (isSelectedVertex ? 1 : isHoveredVertex ? 0.9 : 0.57)}
                     fill={isSelectedVertex ? '#0ea5e9' : isHoveredVertex ? '#f59e0b' : '#ffffff'}
                     stroke={isHoveredVertex ? '#7c2d12' : '#0f172a'}
-                    strokeWidth={vertexMarkRadius * (isHoveredVertex ? 0.2 : 0.14)}
+                    strokeWidth={vertexMarkRadius / zoom * (isHoveredVertex ? 0.2 : 0.14)}
                   />
                 );
               })}
@@ -842,6 +845,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                       fill={face.def.color} 
                       stroke="#2563eb" 
                       strokeDasharray="4 2"
+                vectorEffect="non-scaling-stroke"
                    />
                 </g>
              );
@@ -854,6 +858,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                 stroke="#2563eb" 
                 strokeWidth="1" 
                 strokeDasharray="4 2"
+                vectorEffect="non-scaling-stroke"
              />
           )}
           
@@ -867,6 +872,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                 stroke="#2563eb" 
                 strokeWidth="1" 
                 strokeDasharray="4 2"
+                vectorEffect="non-scaling-stroke"
              />
           )}
 
