@@ -1,12 +1,14 @@
 
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetVertex, MarkedEdge, ToolName } from '../types';
+import { PolyNet, FaceDefinition, Point2D, ShapeType, PlacedFace, Connection, MagnetEdge, MagnetVertex, MarkedEdge, MarkedVertex, MeasureKind, MeasurePick, ToolName } from '../types';
 import { 
   EPSILON, getShapeDefinition, createTransform2D, applyTransform2D,
   getEdgeWorldPoints, calculateSnap, vecLen, vecSub, getFaceCentroid, isPointInRect, isPointInPolygon,
   vecAdd, distPointToSegment, matMul3, invert3, edgesHaveMatchingLength, applyFaceColorOverride, getConnectionForFaceEdge
 } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
+import { getMeasureLines, picksVertices as measuresVertices, placeInNet } from '../utils/measure';
+import { MEASURE_COLOR } from '../utils/colors';
 
 interface Canvas2DProps {
   net: PolyNet;
@@ -34,9 +36,12 @@ interface Canvas2DProps {
   /** Shows the net of the face in the 3D view. */
   onShowFaceIn3D?: (faceId: string) => void;
   selectedMagnetEdges?: MarkedEdge[];
-  selectedMagnetVertices?: MagnetVertex[];
+  selectedMagnetVertices?: MarkedVertex[];
   /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
   picksMagnetVertices?: boolean;
+  measureKind: MeasureKind;
+  measurePicks: MeasurePick[];
+  onMeasurePick: (pick: MeasurePick) => void;
   backgroundClickExitsTool?: boolean;
   onEmptyShortcut?: (shortcut: ShortcutDefinition) => void;
 
@@ -63,6 +68,8 @@ const EDGE_SHARE_OF_FACE = 0.35; // inside a face the link tools take only this 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 5000; // the browser draws inaccurately beyond this
 const FIT_MARGIN = 40; // px
+const ARROW_LENGTH = 14; // px, of the ends of a measured distance
+const ARROW_WIDTH = 9; // px
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
 const playPlaceSound = () => {
@@ -112,6 +119,12 @@ const CanvasFace = React.memo<{ face: PlacedFace; fill: string; overlayOpacity: 
   }
 );
 
+/** Nothing is drawn between corners while one of them has several possible places. An edge is drawn as soon as its place is known. */
+const getSettledLines = (net: PolyNet, kind: MeasureKind, picks: MeasurePick[], getPlace: Parameters<typeof getMeasureLines>[3]) => {
+  const settled = picks.filter(pick => !pick.options);
+  return measuresVertices(kind) && settled.length < picks.length ? null : getMeasureLines(net, kind, settled, getPlace);
+};
+
 /** Radius of the inscribed circle of a face that has one, otherwise a similar measure of its width. */
 const getInnerRadius = (vertices: Point2D[]) => {
   let area = 0, perimeter = 0;
@@ -127,10 +140,13 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
-  picksMagnetVertices = false, backgroundClickExitsTool = false, onEmptyShortcut,
+  picksMagnetVertices = false, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeWidth, edgeMarkWidth, vertexMarkRadius
 }) => {
+  const isMeasuring = activeTool === 'measure';
+  const picksVertices = picksMagnetVertices || (isMeasuring && measuresVertices(measureKind));
+  const picksEdges = !isMeasuring || measureKind === 'edgeAngle';
   const svgRef = useRef<SVGSVGElement>(null);
   const [pan, setPan] = useState({ x: 400, y: 300 });
   const [zoom, setZoom] = useState(1);
@@ -173,8 +189,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   }, [fitRequest?.nonce]);
 
   useEffect(() => {
-    if (!picksMagnetVertices) setHoveredMagnetVertex(null);
-  }, [picksMagnetVertices]);
+    if (!picksVertices) setHoveredMagnetVertex(null);
+  }, [picksVertices]);
   
   // Derived active faces from template or shape
   const activeFaces = activeTemplate
@@ -450,6 +466,21 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
       return;
     }
 
+    if (isMeasuring) {
+      if (e.button !== 0) return;
+      const clickedFaceId = getClickedFaceId(worldPos);
+      const pick = picksVertices ? getClickedVertex(worldPos)
+        : measureKind === 'edgeAngle' ? hoveredEdge
+        : clickedFaceId && { faceId: clickedFaceId };
+      if (pick) {
+        onMeasurePick(pick);
+      } else if (backgroundClickExitsTool) {
+        onRequestSelectTool?.();
+        handleSelectMouseDown(worldPos, isMulti);
+      }
+      return;
+    }
+
     // --- Rotate Tool ---
     if (activeTool === 'rotate') {
       if (e.button === 0) {
@@ -487,7 +518,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     }
 
     // --- Bucket Tool ---
-    if (activeTool === 'bucket') {
+    if (activeTool === 'bucket' || activeTool === 'bucketFace') {
       if (e.button === 0) {
         const faces = Object.values(net.faces) as PlacedFace[];
         for (let i = faces.length - 1; i >= 0; i -= 1) {
@@ -518,7 +549,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
 
     // Hover Logic
     if (setHoveredEdge && setHoveredFaceId) {
-        const hoveredVertex = picksMagnetVertices ? getClickedVertex(worldPos) : null;
+        const hoveredVertex = picksVertices ? getClickedVertex(worldPos) : null;
         setHoveredMagnetVertex(hoveredVertex);
 
         // Edge Detection
@@ -530,7 +561,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         let minD = EDGE_HOVER_DISTANCE / zoom;
         if (linkedFaceId) minD = Math.min(minD, EDGE_SHARE_OF_FACE * getInnerRadius(net.faces[linkedFaceId].def.vertices));
 
-        if (!hoveredVertex) {
+        if (!hoveredVertex && picksEdges) {
           Object.values(net.faces).forEach((f: PlacedFace) => {
               if (!f || !f.transform) return;
               const tx = createTransform2D(f.transform.x, f.transform.y, f.transform.rotation);
@@ -737,6 +768,11 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     return marks;
   }, [net, selectedConnectionIds, selectedMagnetEdges, hoveredEdge, linkSource, edgeMarkWidth]);
 
+  const measureLines = useMemo(
+    () => (isMeasuring ? getSettledLines(net, measureKind, measurePicks, faceId => placeInNet(net.faces[faceId])) : null),
+    [isMeasuring, measureKind, measurePicks, net]
+  );
+
   const faceLayer = useMemo(() => (Object.values(net.faces) as PlacedFace[]).filter(Boolean).map(face => {
     const isSelected = selectedFaceIds.has(face.id);
     return (
@@ -814,10 +850,11 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
             );
           })}
 
-          {picksMagnetVertices && (Object.values(net.faces) as PlacedFace[]).map(face => (
+          {picksVertices && (Object.values(net.faces) as PlacedFace[]).map(face => (
             <g key={`vertices-${face.id}`} transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}>
               {face.def.vertices.map((vertex, idx) => {
-                const isSelectedVertex = selectedMagnetVertices?.some(selected => selected.faceId === face.id && selected.vertexIndex === idx);
+                const selectedVertex = selectedMagnetVertices?.find(selected => selected.faceId === face.id && selected.vertexIndex === idx);
+                const isSelectedVertex = !!selectedVertex;
                 const isHoveredVertex = hoveredMagnetVertex?.faceId === face.id && hoveredMagnetVertex.vertexIndex === idx;
                 return (
                   <circle
@@ -825,7 +862,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
                     cx={vertex.x}
                     cy={vertex.y}
                     r={vertexMarkRadius / zoom * (isSelectedVertex ? 1 : isHoveredVertex ? 0.9 : 0.57)}
-                    fill={isSelectedVertex ? '#0ea5e9' : isHoveredVertex ? '#f59e0b' : '#ffffff'}
+                    fill={selectedVertex ? selectedVertex.color ?? '#0ea5e9' : isHoveredVertex ? '#f59e0b' : '#ffffff'}
                     stroke={isHoveredVertex ? '#7c2d12' : '#0f172a'}
                     strokeWidth={vertexMarkRadius / zoom * (isHoveredVertex ? 0.2 : 0.14)}
                   />
@@ -834,6 +871,38 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
             </g>
           ))}
           
+          {/* Above the corners of other faces at the same place */}
+          {picksVertices && selectedMagnetVertices?.map(({ faceId, vertexIndex, color }) => {
+            const face = net.faces[faceId];
+            if (!face) return null;
+            const { x, y } = applyTransform2D(createTransform2D(face.transform.x, face.transform.y, face.transform.rotation), face.def.vertices[vertexIndex]);
+            return <circle key={`${faceId}:${vertexIndex}`} cx={x} cy={y} r={vertexMarkRadius / zoom} fill={color ?? '#0ea5e9'} stroke="#0f172a" strokeWidth={0.14 * vertexMarkRadius / zoom} className="pointer-events-none" />;
+          })}
+
+          {measureLines?.map(([start, end], index) => {
+            const length = Math.hypot(end.x - start.x, end.y - start.y);
+            if (measureKind === 'faceAngle') {
+              // Seen from above, a normal is a point.
+              return <circle key={index} cx={start.x} cy={start.y} r={vertexMarkRadius / zoom} fill={MEASURE_COLOR} className="measure-blink pointer-events-none" />;
+            }
+            const isDistance = measureKind === 'distance';
+            const line = { stroke: MEASURE_COLOR, strokeWidth: edgeMarkWidth * (isDistance ? 0.5 : 0.8), vectorEffect: 'non-scaling-stroke' as const };
+            if (!isDistance) {
+              return <line key={index} x1={start.x} y1={start.y} x2={end.x} y2={end.y} {...line} strokeLinecap="round" className="measure-blink pointer-events-none" />;
+            }
+            if (length === 0) return null;
+            const arrow = Math.min(ARROW_LENGTH / zoom, 0.45 * length);
+            const half = arrow * ARROW_WIDTH / ARROW_LENGTH / 2;
+            const angle = Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+            return (
+              <g key={index} transform={`translate(${start.x}, ${start.y}) rotate(${angle})`} className="pointer-events-none">
+                <line x1={arrow * 0.9} y1={0} x2={length - arrow * 0.9} y2={0} {...line} />
+                <polygon points={`0,0 ${arrow},${-half} ${arrow},${half}`} fill={MEASURE_COLOR} />
+                <polygon points={`${length},0 ${length - arrow},${-half} ${length - arrow},${half}`} fill={MEASURE_COLOR} />
+              </g>
+            );
+          })}
+
           {isPlacing && activeFaces.map((face: PlacedFace, idx: number) => {
              const pts = face.def.vertices.map(v => `${v.x},${v.y}`).join(' ');
              const transformStr = getGhostTransform(face, idx);

@@ -41,6 +41,23 @@ body {
 }
 
 /* The window of the tutorial, until it is noticed. */
+@keyframes measure-blink {
+  to { opacity: 0.1; }
+}
+
+.measure-blink {
+  animation: measure-blink 0.5s ease-in-out infinite alternate;
+}
+
+/* Outlines of the shapes on the buttons */
+.shape-icon {
+  stroke: #334155;
+}
+
+.ui-theme-dark .shape-icon {
+  stroke: #94a3b8;
+}
+
 @keyframes tutorial-flash {
   from {
     outline-color: #f59e0b;

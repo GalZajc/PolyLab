@@ -23,9 +23,15 @@ export type ShortcutAction =
   | 'magnetEqualTool'
   | 'reverseLastMagnet'
   | 'bucketTool'
+  | 'bucketFaceTool'
   | 'lassoTool'
   | 'reflectTool'
+  | 'distanceTool'
+  | 'edgeAngleTool'
+  | 'vertexAngleTool'
+  | 'faceAngleTool'
   | 'netGroupsView'
+  | 'sideCountView'
   | 'toggle3D'
   | 'fullScreen';
 
@@ -62,9 +68,15 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   magnetEqualTool: { key: 'm', ctrlOrMeta: true, shift: true },
   reverseLastMagnet: { trigger: 'mouse', mouseButton: 0, clickCount: 2 },
   bucketTool: { key: 'b' },
+  bucketFaceTool: { key: 'b', shift: true },
   lassoTool: { key: 'l', ctrlOrMeta: true },
   reflectTool: { key: 'r', ctrlOrMeta: true },
+  distanceTool: { key: 'd' },
+  edgeAngleTool: { key: 'a' },
+  vertexAngleTool: { key: 'a', shift: true },
+  faceAngleTool: { key: 'a', ctrlOrMeta: true },
   netGroupsView: { key: 'l', alt: true },
+  sideCountView: { key: 'b', alt: true },
   toggle3D: { key: 'Enter', shift: true },
   fullScreen: { key: 'F11' }
 };
@@ -92,9 +104,15 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, TextKey> = {
   magnetEqualTool: 'Magnet Tool: Equal Hinge Angles',
   reverseLastMagnet: 'Reverse Last Magnet Fold',
   bucketTool: 'Bucket Tool',
+  bucketFaceTool: 'Bucket Tool: One Face',
   lassoTool: 'Lasso Tool',
   reflectTool: 'Reflect Tool',
+  distanceTool: 'Measure Distance',
+  edgeAngleTool: 'Measure Angle: 2 Edges',
+  vertexAngleTool: 'Measure Angle: 3 or 4 Vertices',
+  faceAngleTool: 'Measure Angle: 2 Faces',
   netGroupsView: 'Color Linked Nets',
+  sideCountView: 'Color by Number of Sides',
   toggle3D: 'Toggle 3D View',
   fullScreen: 'Full Screen Without The Title Bar'
 };

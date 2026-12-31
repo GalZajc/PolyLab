@@ -1,4 +1,4 @@
-// Finds the exact value of a fold angle: the formula that was typed, or a short one that gives the same number.
+// Finds exact values of angles and lengths: the formula that was typed, or a short one that gives the same number.
 import { Connection } from '../types';
 import { evaluateExact, rememberResult } from './expression';
 import { getExactAngle } from './exactNet';
@@ -51,8 +51,18 @@ function recognizeNumber(y: number): string | null {
 
 const formulas = new Map<number, string | null>();
 
+/** A short formula for a length. */
+export function findLengthFormula(length: number): string | null {
+  let formula = recognizeNumber(length);
+  if (!formula) {
+    const square = recognizeNumber(length * length);
+    formula = square && `Sqrt[${square}]`;
+  }
+  return formula && Math.abs((evaluateExact(formula)?.value ?? NaN) - length) < COSINE_TOLERANCE * Math.max(1, length) ? formula : null;
+}
+
 /** A short formula for an angle in degrees. */
-function findFormula(degrees: number): string | null {
+export function findDegreesFormula(degrees: number): string | null {
   const known = formulas.get(degrees);
   if (known !== undefined) return known;
   let formula: string | null = null;
@@ -88,7 +98,7 @@ const stripBrackets = (text: string): string => {
 /** The fold angle in degrees as Mathematica input, or null if only its digits are known. A typed decimal such as 37.21 is no formula either. */
 export function findAngleFormula(conn: Connection): string | null {
   const typed = getExactAngle(conn);
-  const recognized = !typed || NUMBER.test(typed) ? findFormula(conn.foldAngle || 0) : null;
+  const recognized = !typed || NUMBER.test(typed) ? findDegreesFormula(conn.foldAngle || 0) : null;
   if (recognized || !typed || DECIMAL.test(typed)) return recognized;
   const text = stripBrackets(typed);
   rememberResult(text, conn.foldAngle);

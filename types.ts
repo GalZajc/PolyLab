@@ -91,7 +91,15 @@ export interface MagnetVertex {
   vertexIndex: number;
 }
 
-export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket';
+export type MarkedVertex = MagnetVertex & { color?: string };
+
+export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket' | 'bucketFace' | 'measure';
+
+/** What the measuring tool measures: between two vertices, two edges, three or four vertices, or two faces. */
+export type MeasureKind = 'distance' | 'edgeAngle' | 'vertexAngle' | 'faceAngle';
+
+/** The same place in 3D often lies at several places of the flat net. A pick made in 3D then has options until the right one is clicked in 2D. */
+export type MeasurePick = (MagnetVertex | MagnetEdge | { faceId: string }) & { isFrom3D?: boolean; options?: MeasurePick[]; color?: string };
 
 export type MagnetMode = 'regular' | 'vertex' | 'edge' | 'equal';
 

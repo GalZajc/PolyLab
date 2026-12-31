@@ -3,9 +3,11 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, us
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Line, TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { PolyNet, PlacedFace, MagnetVertex, MarkedEdge, ToolName } from '../types';
+import { PolyNet, PlacedFace, MarkedVertex, MarkedEdge, MeasureKind, MeasurePick, ToolName } from '../types';
 import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
+import { getMeasureLines, picksVertices as measuresVertices, placeInBody, Segment } from '../utils/measure';
+import { MEASURE_COLOR } from '../utils/colors';
 
 // Fix for missing Intrinsic elements in JSX (Three.js + HTML)
 declare global {
@@ -39,7 +41,7 @@ interface Viewer3DProps {
   rootId?: string;
   activeTool: ToolName;
   selectedMagnetEdges?: MarkedEdge[];
-  selectedMagnetVertices?: MagnetVertex[];
+  selectedMagnetVertices?: MarkedVertex[];
   /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
   picksMagnetVertices?: boolean;
   onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
@@ -47,6 +49,10 @@ interface Viewer3DProps {
   linkSource?: { faceId: string; edgeIndex: number } | null;
   onPickLinkEdge?: (edge: { faceId: string; edgeIndex: number }) => void;
   onMagnetSelectVertex?: (faceId: string, vertexIdx: number) => void;
+  measureKind: MeasureKind;
+  measurePicks: MeasurePick[];
+  /** Faces come through onSelectFace, like for all other tools. */
+  onMeasurePick: (pick: MeasurePick) => void;
   onEmptyShortcut?: (shortcut: ShortcutDefinition) => void;
   onRequestPivotFace?: (faceId: string) => void;
   pivotRequest?: { faceId: string; nonce: number } | null;
@@ -236,6 +242,10 @@ const FaceMesh = React.memo<{
 });
 
 const MARK_SIDES = 12;
+const MEASURE_THICKNESS = 0.5; // of a measured distance, relative to marked edges
+const CONE_LENGTH = 14; // of its ends
+const CONE_RADIUS = 4;
+const BLINK_TIME = 1; // s
 
 /** How much something has to be scaled here to look as large as from the starting distance. */
 const getScreenScale = (camera: THREE.Camera, position: THREE.Vector3) => {
@@ -244,8 +254,8 @@ const getScreenScale = (camera: THREE.Camera, position: THREE.Vector3) => {
 };
 
 /** The mark of a selected edge. Its ends grow with their distance from the camera, so it is equally thick on the screen everywhere. */
-const EdgeMark: React.FC<{ curve: THREE.LineCurve3; color: string }> = ({ curve, color }) => {
-  const { edgeRadius } = useContext(MarkStyleContext);
+const EdgeMark: React.FC<{ curve: THREE.LineCurve3; color: string; thickness?: number; inset?: number; children?: React.ReactNode }> = ({ curve, color, thickness = 1, inset = 0, children }) => {
+  const edgeRadius = useContext(MarkStyleContext).edgeRadius * thickness;
   const geometry = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, MARK_SIDES, 1, true), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const { side, up, corners } = useMemo(() => {
@@ -263,7 +273,14 @@ const EdgeMark: React.FC<{ curve: THREE.LineCurve3; color: string }> = ({ curve,
       const share = -end.z >= near || -other.z <= near ? 0 : (near + end.z) / (end.z - other.z);
       return curve.getPoint(k === 0 ? share : 1 - share);
     });
-    const radii = places.map(place => edgeRadius * getScreenScale(camera, place));
+    const scales = places.map(place => getScreenScale(camera, place));
+    const radii = scales.map(scale => edgeRadius * scale);
+    if (inset > 0) {
+      const length = curve.getLength();
+      const [first, last] = scales.map(scale => getConeScale(scale, length) * inset / length);
+      places[0].lerp(curve.v2, first);
+      places[1].lerp(curve.v1, last);
+    }
     const { position } = geometry.attributes;
     corners.forEach(([x, y, z], i) => {
       const k = y < 0 ? 0 : 1;
@@ -275,8 +292,50 @@ const EdgeMark: React.FC<{ curve: THREE.LineCurve3; color: string }> = ({ curve,
   });
   return (
     <mesh geometry={geometry} renderOrder={4} raycast={() => null} frustumCulled={false}>
-      <MarkMaterial color={color} opacity={0.8} />
+      {children ?? <MarkMaterial color={color} opacity={0.8} />}
     </mesh>
+  );
+};
+
+/** Cones keep their size on the screen, but the two of a short distance do not overlap. */
+const getConeScale = (screenScale: number, length: number) => Math.min(screenScale, 0.45 * length / CONE_LENGTH);
+
+/** Drawn over everything, because distances often run inside the body. */
+const MeasureMaterial: React.FC<{ blinks?: boolean; color?: string }> = ({ blinks = false, color = MEASURE_COLOR }) => {
+  const ref = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(({ clock }) => {
+    if (ref.current) ref.current.opacity = blinks ? 0.55 + 0.45 * Math.cos(clock.elapsedTime * 2 * Math.PI / BLINK_TIME) : 1;
+  });
+  return <meshBasicMaterial ref={ref} color={color} transparent depthTest={false} depthWrite={false} />;
+};
+
+const MeasureCone: React.FC<{ tip: THREE.Vector3; base: THREE.Vector3 }> = ({ tip, base }) => {
+  const ref = useRef<THREE.Group>(null);
+  const turn = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(base).normalize()), [tip, base]);
+  useFrame(({ camera }) => ref.current?.scale.setScalar(Math.max(getConeScale(getScreenScale(camera, tip), tip.distanceTo(base)), 1e-9)));
+  return (
+    <group ref={ref} position={tip} quaternion={turn}>
+      <mesh position={[0, -CONE_LENGTH / 2, 0]} renderOrder={9} raycast={() => null}>
+        <coneGeometry args={[CONE_RADIUS, CONE_LENGTH, 16]} />
+        <MeasureMaterial />
+      </mesh>
+    </group>
+  );
+};
+
+/** A distance with a cone at each end, or one of the two blinking lines of an angle. */
+const MeasureLine: React.FC<{ line: Segment; isDistance: boolean; color?: string }> = ({ line, isDistance, color = MEASURE_COLOR }) => {
+  const curve = useMemo(() => {
+    const [start, end] = line.map(({ x, y, z }) => new THREE.Vector3(x, y, z));
+    return new THREE.LineCurve3(start, end);
+  }, [line]);
+  if (curve.v1.distanceTo(curve.v2) < 1e-6) return null;
+  return (
+    <>
+      <EdgeMark curve={curve} color={color} thickness={isDistance ? MEASURE_THICKNESS : 1} inset={isDistance ? 0.9 * CONE_LENGTH : 0}><MeasureMaterial color={color} blinks={!isDistance} /></EdgeMark>
+      {isDistance && <MeasureCone tip={curve.v1} base={curve.v2} />}
+      {isDistance && <MeasureCone tip={curve.v2} base={curve.v1} />}
+    </>
   );
 };
 
@@ -377,11 +436,12 @@ const EdgeMesh = React.memo<{
 const VertexMesh: React.FC<{
   position: { x: number; y: number; z: number };
   isSelected: boolean;
+  selectedColor?: string;
   isHovered: boolean;
   renderOrder?: number;
   onHover: (hovering: boolean) => void;
   onClick: () => void;
-}> = ({ position, isSelected, isHovered, renderOrder = 5, onHover, onClick }) => {
+}> = ({ position, isSelected, selectedColor = '#0ea5e9', isHovered, renderOrder = 5, onHover, onClick }) => {
   const pointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const { vertexRadius } = useContext(MarkStyleContext);
 
@@ -425,7 +485,7 @@ const VertexMesh: React.FC<{
       <meshBasicMaterial visible={false} />
       <mesh renderOrder={renderOrder} raycast={() => null}>
         <sphereGeometry args={[vertexRadius, 14, 14]} />
-        <MarkMaterial color={isSelected ? '#0ea5e9' : isHovered ? '#f59e0b' : '#ffffff'} />
+        <MarkMaterial color={isSelected ? selectedColor : isHovered ? '#f59e0b' : '#ffffff'} />
       </mesh>
     </mesh>
   );
@@ -591,13 +651,15 @@ function getSurfaceCentroid(items: ReturnType<typeof compute3DLayout>['items']):
 
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
-  onClearSelection,
-  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
+  onClearSelection, measureKind, measurePicks, onMeasurePick,
+  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
   edgeWidth, edgeMarkRadius, vertexMarkRadius, marksThroughFaces, pivotInCentroid, isFrozenRef
 }) => {
+  const isMeasuring = activeTool === 'measure';
+  const picksMagnetVertices = picksForMagnet || (isMeasuring && measuresVertices(measureKind));
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<any>(null);
   const [controls, setControls] = React.useState<any>(null); // they appear only after the first render
@@ -941,11 +1003,12 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   const getEdgeMark = (id: string, faceId: string, edgeIdx: number, isConn: boolean): string | undefined => {
       if (isLinking) return linkSource?.faceId === faceId && linkSource.edgeIndex === edgeIdx ? '#9333ea' : undefined;
       if (activeTool === 'magnet') return magnetMarks.get(id);
+      if (isMeasuring) return undefined; // the blinking lines mark them
       return isConn && selectedConnIds.has(id) ? '#dc2626' : undefined;
   };
 
   const isEdgeHovered = (faceId: string, edgeIdx: number, isConn: boolean) => {
-      if (picksMagnetVertices || hoveredMagnetVertex) return false;
+      if (picksMagnetVertices || hoveredMagnetVertex || (isMeasuring && measureKind !== 'edgeAngle')) return false;
       // Hover logic matches by faceId/edgeIdx. 
       // If it's a shared edge, hover on *either* side should highlight it.
       if (!hoveredEdge) return false;
@@ -965,7 +1028,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     return layout.items.flatMap(item => {
       if (!item.face) return [];
       return item.face.def.vertices.map((_, vertexIndex) => {
-        const isSelected = !!selectedMagnetVertices?.some(vertex => vertex.faceId === item.face!.id && vertex.vertexIndex === vertexIndex);
+        const selected = selectedMagnetVertices?.find(vertex => vertex.faceId === item.face!.id && vertex.vertexIndex === vertexIndex);
+        const isSelected = !!selected;
         const isHovered = hoveredMagnetVertex?.faceId === item.face!.id && hoveredMagnetVertex.vertexIndex === vertexIndex;
         return {
           key: `${item.face!.id}:vertex:${vertexIndex}`,
@@ -973,6 +1037,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
           vertexIndex,
           position: applyMatrix4({ x: item.face!.def.vertices[vertexIndex].x, y: item.face!.def.vertices[vertexIndex].y, z: 0 }, item.matrix),
           isSelected,
+          selectedColor: selected?.color,
           isHovered
         };
       });
@@ -982,6 +1047,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       return firstPriority - secondPriority;
     });
   }, [hoveredMagnetVertex, layout.items, selectedMagnetVertices, picksMagnetVertices]);
+  const measureLines = useMemo(() => (isMeasuring ? getMeasureLines(net, measureKind, measurePicks, faceId => {
+    const matrix = layout.matrices[faceId];
+    return matrix ? placeInBody(matrix) : null;
+  }, getSurfaceCentroid(layout.items) ?? undefined) : null), [isMeasuring, layout, measureKind, measurePicks, net]);
   const backgroundColor = backgroundTheme === 'custom'
     ? (customBackgroundColor || '#000000')
     : backgroundTheme === 'dark'
@@ -1008,15 +1077,17 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       if (!wasPannedRef.current) onRequestPivotFace?.(faceId);
     },
     hoverEdge: (edge: { faceId: string; edgeIndex: number } | null) => {
-      if (!picksMagnetVertices) setHoveredEdge?.(edge);
+      if (!picksMagnetVertices && !(isMeasuring && measureKind === 'faceAngle')) setHoveredEdge?.(edge);
     },
     clickEdge: (faceId: string, edgeIndex: number, connId: string | undefined, event: any) => {
-      if (picksMagnetVertices) return;
+      if (picksMagnetVertices || (isMeasuring && measureKind === 'faceAngle')) return; // the face behind the edge gets the click
       event.stopPropagation();
       if (activeTool === 'magnet' && onMagnetSelect) {
         onMagnetSelect(faceId, edgeIndex, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
       } else if (isLinking) {
         onPickLinkEdge?.({ faceId, edgeIndex });
+      } else if (isMeasuring) {
+        onMeasurePick({ faceId, edgeIndex });
       } else if (activeTool === 'select' && connId) {
         onSelectConnection(connId, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
       }
@@ -1117,7 +1188,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 connId={e.connId}
                 isSelected={mark !== undefined}
                 isHovered={isEdgeHovered(e.faceId, e.edgeIdx, e.isConnection)}
-                interactive={!picksMagnetVertices}
+                interactive={!picksMagnetVertices && !(isMeasuring && measureKind === 'faceAngle')}
                 onHover={handlers.hoverEdge}
                 onClick={handlers.clickEdge}
                 selectedColor={mark}
@@ -1130,6 +1201,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
                 key={vertex.key}
                 position={vertex.position}
                 isSelected={vertex.isSelected}
+                selectedColor={vertex.selectedColor}
                 isHovered={vertex.isHovered}
                 renderOrder={vertex.isSelected ? 7 : vertex.isHovered ? 6 : 5}
                 onHover={hovering => {
@@ -1142,6 +1214,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
               />
             ))}
             </ScreenSized>
+            {measureLines?.map((line, index) => <MeasureLine key={index} line={line} isDistance={measureKind === 'distance'} color={measureKind === 'edgeAngle' ? measurePicks[index]?.color : undefined} />)}
             {activeTool === 'magnet' && magnetGuidePreview?.circles.map((circle, index) => (
               <CircleGuide
                 key={`magnet-circle-${index}`}

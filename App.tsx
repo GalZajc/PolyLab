@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { PolyNet, PlacedFace, ShapeType, Connection, Point2D, MagnetEdge, MagnetMode, MagnetVertex, MarkedEdge, ToolName } from './types';
+import { PolyNet, PlacedFace, ShapeType, Connection, Point2D, MagnetEdge, MagnetMode, MagnetVertex, MarkedEdge, MarkedVertex, MeasureKind, MeasurePick, ToolName } from './types';
 import { Toolbar } from './components/Toolbar';
 import { Canvas2D } from './components/Canvas2D';
 import { Viewer3D } from './components/Viewer3D';
@@ -20,6 +20,8 @@ import {
 } from './utils/math';
 import { EqualAnglePicks, EqualAnglePreview, NO_EQUAL_ANGLE_PICKS, confirmHinges, getEqualAnglePreview, toggleHinge, togglePairPick } from './utils/equalAngles';
 import { EqualAnglePopup } from './components/EqualAnglePopup';
+import { MeasurePanel } from './components/MeasurePanel';
+import { PICKS_NEEDED, addPick, resolvePicks } from './utils/measure';
 import { sanitizeOtherSettings, OtherSettings } from './utils/settings';
 import { applyUiColor } from './utils/uiColors';
 import { count, setLanguage, t } from './utils/i18n';
@@ -192,6 +194,12 @@ const defaultCustomThemeColors: CustomThemeColors = {
 const ADVANCED_MAGNET_MODES: MagnetMode[] = ['vertex', 'edge', 'equal'];
 const HINGE_GROUP_COLORS = ['#0ea5e9', '#d946ef', '#65a30d', '#8b5cf6', '#0d9488', '#a16207'];
 const MEETING_COLOR = '#ef4444';
+const MEASURE_ACTIONS: [ShortcutAction, MeasureKind][] = [
+  ['distanceTool', 'distance'],
+  ['edgeAngleTool', 'edgeAngle'],
+  ['vertexAngleTool', 'vertexAngle'],
+  ['faceAngleTool', 'faceAngle']
+];
 
 // The expression the angle was typed with, or its number.
 const getAngleExpression = (conn?: Connection) =>
@@ -293,6 +301,10 @@ const App: React.FC = () => {
   const isLinking = activeTool === 'link' || activeTool === 'linkNets';
   const [linkSource, setLinkSource] = useState<MagnetEdge | null>(null); // the edge picked first, in 2D or in 3D
   const [bucketTargetFaceId, setBucketTargetFaceId] = useState<string | null>(null);
+  const isBucket = activeTool === 'bucket' || activeTool === 'bucketFace';
+  const [measureKind, setMeasureKind] = useState<MeasureKind>('distance');
+  const [allMeasurePicks, setMeasurePicks] = useState<MeasurePick[]>([]);
+  const measurePicks = useMemo(() => resolvePicks(net, allMeasurePicks), [allMeasurePicks, net]);
   const [faceColorOverrides, setFaceColorOverrides] = useState<Record<string, string>>({});
   const [useEdgeAlignedRotation, setUseEdgeAlignedRotation] = useState(false);
   
@@ -326,7 +338,8 @@ const App: React.FC = () => {
   const [pivotRequest, setPivotRequest] = useState<PivotRequest | null>(null);
   const [rearrangement, setRearrangement] = useState<{ net: PolyNet; source: NetSource } | null>(null); // open while the net stays the same
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
-  const [showNetGroups, setShowNetGroups] = useState(false);
+  const [colorView, setColorView] = useState<'nets' | 'sides' | null>(null); // colors shown instead of the real ones
+  const showNetGroups = colorView === 'nets';
   const groupColorIndexRef = useRef(new Map<string, number>());
 
   // View Layout
@@ -558,8 +571,23 @@ const App: React.FC = () => {
     pushHistory(net, new Set([faceId]), new Set());
   }, [clearMagnetSelection, net, pushHistory, selectedFaceIds]);
 
+  useEffect(() => {
+    if (activeTool !== 'measure') setMeasurePicks([]);
+  }, [activeTool]);
+
+  const pickForMeasuring = useCallback((pick: MeasurePick) => {
+    focus3DNetOnFace(pick.faceId);
+    setMeasurePicks(addPick(net, measureKind, measurePicks, pick));
+  }, [focus3DNetOnFace, measureKind, measurePicks, net]);
+
   const handle3DFaceSelection = useCallback((faceId: string, multi: boolean) => {
-    if (activeTool === 'bucket') {
+    if (activeTool === 'measure') {
+      if (measureKind === 'faceAngle') pickForMeasuring({ faceId });
+      else if (otherSettings.backgroundClickExitsTool) handleSelectFaceNormally(faceId, multi, true);
+      return;
+    }
+
+    if (isBucket) {
       setBucketTargetFaceId(faceId);
       return;
     }
@@ -585,7 +613,7 @@ const App: React.FC = () => {
     if (activeTool === 'select') {
       handleSelectFaceNormally(faceId, multi);
     }
-  }, [activeTool, handleSelectFaceNormally, isLinking, linkSource, magnetMode, net, otherSettings.backgroundClickExitsTool, pushHistory, selectedFaceIds]);
+  }, [activeTool, handleSelectFaceNormally, isBucket, measureKind, pickForMeasuring, isLinking, linkSource, magnetMode, net, otherSettings.backgroundClickExitsTool, pushHistory, selectedFaceIds]);
 
   const handle3DBackgroundClick = useCallback(() => {
     if (!otherSettings.backgroundClickExitsTool) {
@@ -594,7 +622,7 @@ const App: React.FC = () => {
       }
       return;
     }
-    if (activeTool === 'magnet' && magnetMode !== 'regular') {
+    if (activeTool === 'measure' || (activeTool === 'magnet' && magnetMode !== 'regular')) {
       setActiveTool('select');
       clearMagnetSelection();
       return;
@@ -657,8 +685,14 @@ const App: React.FC = () => {
     setActiveTool(tool);
     if (tool !== 'select') setActiveShape(null);
     if (tool !== 'magnet') clearMagnetSelection();
-    if (tool !== 'bucket') setBucketTargetFaceId(null);
+    if (tool !== 'bucket' && tool !== 'bucketFace') setBucketTargetFaceId(null);
   }, [clearMagnetSelection]);
+
+  const activateMeasureTool = useCallback((kind: MeasureKind) => {
+    activateTool('measure');
+    setMeasureKind(kind);
+    setMeasurePicks([]);
+  }, [activateTool]);
 
   const activateMagnetTool = useCallback((mode: MagnetMode) => {
     setMagnetMode(mode);
@@ -1107,16 +1141,16 @@ const App: React.FC = () => {
     const updatedFaces: Record<string, PlacedFace> = {};
 
     Object.values(net.faces).forEach(face => {
-      updatedFaces[face.id] = areFaceDefinitionsEquivalent(face.def, targetDefinition)
+      updatedFaces[face.id] = (activeTool === 'bucketFace' ? face.id === bucketTargetFaceId : areFaceDefinitionsEquivalent(face.def, targetDefinition))
         ? { ...face, def: { ...face.def, color } }
         : face;
     });
 
     const updatedNet = { ...net, faces: updatedFaces };
     bucketPreviewNetRef.current = updatedNet;
-    setFaceColorOverrides(prev => ({ ...prev, [targetDefinition.type]: color }));
+    if (activeTool === 'bucket') setFaceColorOverrides(prev => ({ ...prev, [targetDefinition.type]: color })); // new faces of this kind get it too
     setNet(updatedNet);
-  }, [bucketTargetFaceId, net]);
+  }, [activeTool, bucketTargetFaceId, net]);
 
   const commitBucketColor = useCallback(() => {
     const previewNet = bucketPreviewNetRef.current;
@@ -1489,7 +1523,12 @@ const App: React.FC = () => {
 
   // One color per group of linked nets. A group keeps its color while others are linked or taken apart.
   const groupColors = useMemo(() => {
-    if (!showNetGroups) return null;
+    if (colorView === 'sides') {
+      const faces = Object.values(net.faces);
+      const palette = distinctColors(Math.max(3, ...faces.map(face => face.def.vertices.length)) - 2);
+      return new Map(faces.map(face => [face.id, palette[face.def.vertices.length - 3]]));
+    }
+    if (colorView !== 'nets') return null;
     const groups = getAllComponents(net, getConnectedComponent);
     const known = groupColorIndexRef.current;
     const taken = new Set<number>();
@@ -1518,7 +1557,7 @@ const App: React.FC = () => {
       colors.set(faceId, palette[indices[i]]);
     }));
     return colors;
-  }, [net, showNetGroups]);
+  }, [colorView, net]);
 
   const openNetFile = useCallback(async (file: File, asEdit: boolean) => {
     let opened: PolyNet;
@@ -1564,7 +1603,7 @@ const App: React.FC = () => {
     if (!scene) return;
     saveFileHandleRef.current = null;
     setFaceColorOverrides({});
-    setShowNetGroups(false);
+    setColorView(null);
     replaceNet(scene, [{ net: scene, selFaces: new Set(), selConns: new Set() }], 0);
   };
 
@@ -1718,7 +1757,18 @@ const App: React.FC = () => {
       }
       if (matchesShortcut(e, shortcuts.netGroupsView)) {
         e.preventDefault();
-        setShowNetGroups(prev => !prev);
+        setColorView(prev => (prev === 'nets' ? null : 'nets'));
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.sideCountView)) {
+        e.preventDefault();
+        setColorView(prev => (prev === 'sides' ? null : 'sides'));
+        return;
+      }
+      const measureAction = MEASURE_ACTIONS.find(([action]) => matchesShortcut(e, shortcuts[action]));
+      if (measureAction) {
+        e.preventDefault();
+        activateMeasureTool(measureAction[1]);
         return;
       }
       if (matchesShortcut(e, shortcuts.lassoTool)) {
@@ -1784,6 +1834,11 @@ const App: React.FC = () => {
       if (matchesShortcut(e, shortcuts.bucketTool)) {
         e.preventDefault();
         activateTool('bucket');
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.bucketFaceTool)) {
+        e.preventDefault();
+        activateTool('bucketFace');
         return;
       }
       if (matchesShortcut(e, shortcuts.toggle3D)) {
@@ -1866,6 +1921,7 @@ const App: React.FC = () => {
   }, [
     activeTool,
     activateShapePlacement,
+    activateMeasureTool,
     activateTool,
     commitMagnetRequest,
     handleCopy,
@@ -1938,6 +1994,19 @@ const App: React.FC = () => {
     return [...pairs.flat(), ...(waiting ? [waiting] : [])].flatMap(pick => ('vertexIndex' in pick ? [pick] : []));
   }, [equalAnglePicks, magnetMode, selectedMagnetVertices]);
 
+  // Once the lines of a measurement mark the picked places, only the ones to be settled in 2D stay colored.
+  const measureMarks = useMemo(() => {
+    const isComplete = measurePicks.length >= PICKS_NEEDED[measureKind][0];
+    const shown = measurePicks.filter(pick => pick.options || !isComplete);
+    const flat = shown.flatMap(pick => pick.options?.map(option => ({ ...option, color: pick.color })) ?? [pick]);
+    const getVertices = (picks: MeasurePick[]) => picks.filter((pick): pick is MarkedVertex => 'vertexIndex' in pick);
+    return {
+      vertices2D: getVertices(flat),
+      vertices3D: getVertices(shown),
+      edges2D: flat.filter((pick): pick is MarkedEdge => 'edgeIndex' in pick && !!pick.color)
+    };
+  }, [measureKind, measurePicks]);
+
   const equalAngleInstruction = useMemo(() => {
     const { groups, picksPairs, waiting } = equalAnglePicks;
     const group = groups.length;
@@ -1983,6 +2052,15 @@ const App: React.FC = () => {
     if (isSingleHinge && magnetPreviewState?.preview.candidates.length === 1) return t('{title}: the hinge turns until they meet.', { title }) + confirmSuffix;
     return t('{title}: choose the intersection in 3D (green = selected, red = alternate)', { title }) + confirmSuffix;
   }, [currentMagnetRequestState.validationError, language, magnetMode, magnetPreviewState, magnetRequiresEnter, picksMagnetTargets, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
+  const measureInstruction = (() => {
+    const n = measurePicks.length;
+    if (measureKind === 'distance') return t('Distance: click 2 vertices ({n}/2)', { n });
+    if (measureKind === 'edgeAngle') return t('Angle: click 2 edges ({n}/2)', { n });
+    if (measureKind === 'faceAngle') return t('Angle: click 2 faces ({n}/2)', { n });
+    return n < PICKS_NEEDED.vertexAngle[0]
+      ? t('Angle: click 3 vertices, the second one is the apex ({n}/3)', { n })
+      : t('A fourth vertex gives the angle between the lines 1–2 and 3–4');
+  })();
   const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select') || (selectedFaceIds.size > 0 && activeTool === 'rotate');
 
   return (
@@ -2020,6 +2098,8 @@ const App: React.FC = () => {
         onSelectTool={activateTool}
         magnetMode={magnetMode}
         onSelectMagnetMode={activateMagnetTool}
+        measureKind={measureKind}
+        onSelectMeasureKind={activateMeasureTool}
         onEscapeAction={handleEscapeAction}
         onImportShape={handleImportShape}
         onPrint={() => setShowPrintModal(true)}
@@ -2064,6 +2144,8 @@ const App: React.FC = () => {
              {activeTool === 'lasso' && t('Draw around faces to select')}
              {activeTool === 'magnet' && (magnetMode === 'equal' ? equalAngleInstruction : magnetInstruction)}
              {activeTool === 'bucket' && t('Click a face to recolor all congruent faces')}
+             {activeTool === 'bucketFace' && t('Click a face to recolor only this one')}
+             {activeTool === 'measure' && measureInstruction}
           </div>
         )}
 
@@ -2077,6 +2159,8 @@ const App: React.FC = () => {
             onOtherShape={showOtherEqualAngleShape}
           />
         )}
+
+        {activeTool === 'measure' && <MeasurePanel uiTheme={uiTheme} net={net} kind={measureKind} picks={measurePicks} />}
 
         <div className="flex-1 flex flex-row relative min-h-0" ref={containerRef}>
           <div ref={canvasPaneRef} style={{ width: show3D ? `${splitRatio * 100}%` : '100%' }} className="relative h-full">
@@ -2093,9 +2177,10 @@ const App: React.FC = () => {
               onRequestSelectTool={() => activateTool('select')}
               onRequestPivotFace={requestPivotFace}
               onShowFaceIn3D={focus3DNetOnFace}
-              selectedMagnetEdges={displayedMagnetEdges}
-              selectedMagnetVertices={displayedMagnetVertices}
+              selectedMagnetEdges={activeTool === 'measure' ? measureMarks.edges2D : displayedMagnetEdges}
+              selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices2D : displayedMagnetVertices}
               picksMagnetVertices={picksMagnetVertices}
+              measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pickForMeasuring}
               backgroundClickExitsTool={otherSettings.backgroundClickExitsTool}
               onEmptyShortcut={handleEmptySpaceShortcut}
               hoveredFaceId={hoveredFaceId} setHoveredFaceId={setHoveredFaceId}
@@ -2136,12 +2221,13 @@ const App: React.FC = () => {
                     onClearSelection={handle3DBackgroundClick}
                     rootId={previewRootId} activeTool={activeTool}
                     selectedMagnetEdges={displayedMagnetEdges}
-                    selectedMagnetVertices={displayedMagnetVertices}
+                    selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices3D : displayedMagnetVertices}
                     picksMagnetVertices={picksMagnetVertices}
+                    measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pick => pickForMeasuring({ ...pick, isFrom3D: true })}
                     linkSource={linkSource}
                     onPickLinkEdge={edge => handlePickLinkEdge(edge, true)}
                     onMagnetSelect={handleMagnetSelect}
-                    onMagnetSelectVertex={handleMagnetSelectVertex}
+                    onMagnetSelectVertex={(faceId, vertexIndex) => (activeTool === 'measure' ? pickForMeasuring({ faceId, vertexIndex, isFrom3D: true }) : handleMagnetSelectVertex(faceId, vertexIndex))}
                     onEmptyShortcut={handleEmptySpaceShortcut}
                     onRequestPivotFace={requestPivotFace}
                     pivotRequest={pivotRequest}
@@ -2265,7 +2351,7 @@ const App: React.FC = () => {
         />
       )}
 
-      {activeTool === 'bucket' && (
+      {isBucket && (
         <div className="absolute left-12 top-[8.5rem] z-40">
           <ColorPickerPopup
             uiTheme={uiTheme}

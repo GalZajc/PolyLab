@@ -1,5 +1,8 @@
 type Lab = [number, number, number];
 
+/** Of the lines that the measuring tools draw. */
+export const MEASURE_COLOR = '#e11dc8';
+
 // OKLab, where the distance between two colours follows how different they look.
 function toOklab(rgb: number[]): Lab {
   const [r, g, b] = rgb.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));

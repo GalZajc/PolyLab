@@ -37,9 +37,11 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 - `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well. If the second edge does not fit, the first one stays picked.
 - `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click the middle of a face of another net in 2D to show that net and pick its edge in 3D.
 - `Alt+L`: show every group of linked nets in its own color.
+- `Alt+B`: show all polygons with the same number of sides in one color, regular or not. Like `Alt+L` it changes no real colors; the same keys end it.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
-- `B`: bucket fill selected target face.
+- `B`: bucket fill the clicked face and all congruent ones. `Shift+B`: only the clicked face.
+- `D`, `A`, `Shift+A`, `Ctrl+A`: measure distances and angles, see below. Their buttons are in the menu under `+`.
 - `Ctrl+L`: lasso selection.
 - `M`: regular magnet. It keeps the folds that are already made: it turns a single hinge if that is enough, and flat hinges before folded ones.
 - `Shift+M`: magnet by two hinges and two vertices.
@@ -71,6 +73,19 @@ It finds the angles of many hinges at once, without helper faces: the hinges of 
 4. If an angle is still free, nothing folds yet and the message says so. Pick another pair; there can be any number of them.
 
 Groups may run over several bodies, so an angle found on one also folds the others. The method is in `utils/equalAngles.ts`, with its parameters at the top.
+
+## Measuring
+
+A small panel shows the value in the flat net (2D) and in the folded body (3D), each with a copy button. It is green while it copies an exact value for Mathematica; otherwise it copies the digits. The length of a regular polygon's edge is 1.
+
+- `D`: distance between two vertices, drawn as a line with an arrow at each end.
+- `A`: angle between two edges. Edges with a common vertex have the angle at that vertex, all others the angle between their lines, at most 90°.
+- `Shift+A`: angle at the second of three vertices. A fourth vertex changes it to the angle between the lines through the first two and the last two.
+- `Ctrl+A`: angle between the normals of two faces, the same as the fold angle of a hinge: 0° for faces in one plane, 90° for neighbors in a cube.
+
+A vertex or an edge clicked in 3D can lie at several places of the net. These places get the same color in both views, and the 2D value appears once the right one of each color is clicked in 2D.
+
+The method is in `utils/measure.ts`, with its parameters at the top.
 
 ## Exact Coordinates
 
