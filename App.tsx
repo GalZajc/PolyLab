@@ -35,6 +35,7 @@ import { distinctColors, HINGE_COLOR } from './utils/colors';
 import { getEdgesAtOneVertex, getEdgesToMeet, getHingeEdges } from './utils/magnetOptions';
 import { askForCuts, CutQuestion, getRings, isTorn, toggleCut } from './utils/cuts';
 import { getRingFold, RingFold } from './utils/ringFold';
+import { getHinges, getRingMagnetPreview } from './utils/ringMagnet';
 import { loadTutorialState } from './utils/tutorialState';
 import { Cuboid, Calculator } from 'lucide-react';
 
@@ -80,14 +81,15 @@ interface RingResult {
   index: number;
   shown?: number[]; // stays while nothing fits
   isPicked: boolean; // another shape than the nearest one was asked for
+  status: 'searching' | 'done' | 'impossible';
 }
 
 interface LastMagnetAction {
   baseNet: PolyNet;
   primaryUpdates: { connId: string; delta: number }[];
   alternateUpdates?: { connId: string; delta: number }[];
-  /** All shapes the magnet for equal angles found, and the net with the one that is applied. */
-  equalAngles?: { net: PolyNet; candidates: EqualAnglePreview['candidates']; index: number };
+  /** All shapes a magnet found that applies the first one at once, and the net with the one that is applied. */
+  shapes?: { net: PolyNet; candidates: EqualAnglePreview['candidates']; index: number };
 }
 
 interface PivotRequest {
@@ -112,6 +114,8 @@ const REGULAR_POLYGON_EPSILON = 1e-3;
 const IMPORT_GAP = 120; // between the existing nets and imported ones
 const SETTINGS_STORAGE_KEY = 'polylab-settings-v1';
 const RING_SHAPES_DELAY = 300; // ms after the last change of an angle, before all other shapes are looked for
+const RING_FIRST_TIME = 60;    // ms, for finding a shape before anything is drawn
+const RING_SLICE_TIME = 25;    // ms, for searching on without holding up the window
 const CHOSEN_HINGE_COLOR = '#dc2626';
 const MIN_PANE = 0.1; // least part of the window for 2D and for 3D
 
@@ -1161,19 +1165,45 @@ const App: React.FC = () => {
       return;
     }
     const angles = new Map(ringChosen.map(({ id, angle }) => [id, angle]));
-    const solve = (findsAll: boolean) => {
+    const search = ringFold.search(angles, ringResultRef.current?.fold === ringFold ? ringResultRef.current.shown : undefined);
+    let shapes: number[][] = [];
+    let status: RingResult['status'] = 'searching';
+    const show = () => {
       const last = ringResultRef.current?.fold === ringFold ? ringResultRef.current : null;
-      const shapes = ringFold.solve(angles, findsAll, last?.shown);
       const getDistance = (shape: number[]) => shape.reduce((sum, angle, k) => sum + (angle - last!.shown![k]) ** 2, 0);
       // Another shape that was picked stays when its angles change a little.
       const index = last?.isPicked && last.shown && shapes.length > 0
         ? shapes.reduce((best, shape, k) => (getDistance(shape) < getDistance(shapes[best]) ? k : best), 0)
         : 0;
-      ringResultRef.current = { fold: ringFold, shapes, index, shown: shapes[index] ?? last?.shown, isPicked: !!last?.isPicked };
+      ringResultRef.current = { fold: ringFold, shapes, index, shown: shapes[index] ?? last?.shown, isPicked: !!last?.isPicked, status };
       setRingResult(ringResultRef.current);
     };
-    solve(false);
-    const timer = window.setTimeout(() => solve(true), RING_SHAPES_DELAY);
+    /** Searches for some time, or until there is a first shape. Returns whether there is something new to show. */
+    const run = (time: number) => {
+      const until = performance.now() + time;
+      const hadNone = shapes.length === 0;
+      let hasNews = false;
+      do {
+        const { done, value } = search.next();
+        if (value) [shapes, hasNews] = [value, true];
+        if (done) status = shapes.length === 0 && ringFold.isImpossible(angles) ? 'impossible' : 'done';
+      } while (status === 'searching' && !(hadNone && hasNews) && performance.now() < until);
+      return status !== 'searching' || hasNews;
+    };
+    run(RING_FIRST_TIME);
+    show();
+    let timer = 0;
+    const goOn = () => {
+      if (status !== 'searching') return;
+      timer = window.setTimeout(() => {
+        const hadNone = shapes.length === 0;
+        if (run(RING_SLICE_TIME)) show();
+        if (hadNone && shapes.length > 0) timer = window.setTimeout(goOn, RING_SHAPES_DELAY);
+        else goOn();
+      }, 0);
+    };
+    if (shapes.length > 0) timer = window.setTimeout(goOn, RING_SHAPES_DELAY);
+    else goOn();
     return () => window.clearTimeout(timer);
   }, [ringChosen, ringFold]);
 
@@ -1415,7 +1445,7 @@ const App: React.FC = () => {
     return null;
   }, []);
 
-  const buildMagnetPreview = useCallback((baseNet: PolyNet, request: MagnetSolveRequest, rootId?: string): MagnetGuidePreview3D | null => {
+  const buildUsualMagnetPreview = useCallback((baseNet: PolyNet, request: MagnetSolveRequest, rootId?: string): MagnetGuidePreview3D | null => {
     const targets = request.targetVertices || request.targetEdges;
     if (request.hingeEdges.length === 1 && targets) {
       return getSingleHingeMagnetGuidePreview(baseNet, request.hingeEdges[0], targets, rootId);
@@ -1431,6 +1461,13 @@ const App: React.FC = () => {
     }
     return null;
   }, []);
+
+  // Hinges in rings of faces take the others in their rings along.
+  const buildMagnetPreview = useCallback((baseNet: PolyNet, request: MagnetSolveRequest, rootId?: string): MagnetGuidePreview3D | null => {
+    const usual = buildUsualMagnetPreview(baseNet, request, rootId);
+    const pair = request.targetVertices || request.targetEdges || [request.hingeEdges[0], request.hingeEdges[1]];
+    return getRingMagnetPreview(baseNet, request.mode === 'regular' ? null : getHinges(baseNet, request.hingeEdges), pair, usual) ?? usual;
+  }, [buildUsualMagnetPreview]);
 
   // With one hinge, Enter tells that no second one follows.
   const picksMagnetTargets = magnetMode !== 'regular' && (magnetHingesConfirmed || (magnetMode === 'vertex' && selectedMagnetEdges.length === 2));
@@ -1499,6 +1536,17 @@ const App: React.FC = () => {
       .join('|')
   ), []);
 
+  const applyMagnetShape = useCallback((baseNet: PolyNet, candidates: EqualAnglePreview['candidates'], index: number, save: (net: PolyNet) => void) => {
+    const nextNet = applyMagnetUpdates(baseNet, candidates[index].updates);
+    if (refusesFold(nextNet)) {
+      clearMagnetSelection();
+      return;
+    }
+    save(nextNet);
+    clearMagnetSelection();
+    setLastMagnetAction({ baseNet, primaryUpdates: candidates[index].updates, shapes: { net: nextNet, candidates, index } });
+  }, [applyMagnetUpdates, clearMagnetSelection]);
+
   const commitMagnetRequest = useCallback((request: MagnetSolveRequest, baseNet: PolyNet = net, baseRootId?: string, previewOverride?: MagnetGuidePreview3D | null, preferredCandidateIndex?: number) => {
     const normalizedRequestState = normalizeMagnetRequest(baseNet, request);
     if (!normalizedRequestState.request) {
@@ -1512,13 +1560,18 @@ const App: React.FC = () => {
     const selectedCandidate = preview?.candidates[candidateIndex] || preview?.candidates[0];
     const result = selectedCandidate
       ? { updates: selectedCandidate.updates }
-      : solveMagnetRequest(baseNet, normalizedRequest, rootId);
+      : preview?.error ? null : solveMagnetRequest(baseNet, normalizedRequest, rootId);
+    if (preview?.isRing && result) {
+      const candidates = preview.candidates.map(({ updates }) => ({ updates, angles: [] }));
+      applyMagnetShape(baseNet, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
+      return true;
+    }
     if (!result) {
       setMessage(
-        normalizedRequest.mode === 'regular'
-          ? t('Magnet needs two edges that meet at one live 3D vertex, and at least one adjacent connected hinge that can rotate them together.')
-          : preview?.error
-            ? t('Magnet: {error}', { error: preview.error })
+        preview?.error
+          ? t('Magnet: {error}', { error: preview.error })
+          : normalizedRequest.mode === 'regular'
+            ? t('Magnet needs two edges that meet at one live 3D vertex, and at least one adjacent connected hinge that can rotate them together.')
             : normalizedRequestState.validationError || t('That magnet setup has no valid fold for the chosen hinges and targets.')
       );
       return false;
@@ -1536,18 +1589,7 @@ const App: React.FC = () => {
       alternateUpdates: alternateCandidate.updates
     } : null);
     return true;
-  }, [applyMagnetUpdates, buildMagnetPreview, clearMagnetSelection, get3DRootId, getMagnetResultSignature, net, normalizeMagnetRequest, pushHistory, selectedMagnetPreviewIndex, solveMagnetRequest]);
-
-  const applyEqualAngles = useCallback((baseNet: PolyNet, candidates: EqualAnglePreview['candidates'], index: number, save: (net: PolyNet) => void) => {
-    const nextNet = applyMagnetUpdates(baseNet, candidates[index].updates);
-    if (refusesFold(nextNet)) {
-      clearMagnetSelection();
-      return;
-    }
-    save(nextNet);
-    clearMagnetSelection();
-    setLastMagnetAction({ baseNet, primaryUpdates: candidates[index].updates, equalAngles: { net: nextNet, candidates, index } });
-  }, [applyMagnetUpdates, clearMagnetSelection]);
+  }, [applyMagnetShape, applyMagnetUpdates, buildMagnetPreview, clearMagnetSelection, get3DRootId, getMagnetResultSignature, net, normalizeMagnetRequest, pushHistory, selectedMagnetPreviewIndex, solveMagnetRequest]);
 
   const pickForEqualAngles = useCallback((pick: MagnetEdge | MagnetVertex, isMulti: boolean) => {
     if (!equalAnglePicks.picksPairs) {
@@ -1560,20 +1602,27 @@ const App: React.FC = () => {
     // The shape is applied as soon as the pairs leave no angle free.
     const { candidates, error = null } = picks.pairs.length > 0 ? getEqualAnglePreview(net, picks) : { candidates: [] };
     setEqualAngleProblem(error);
-    if (candidates.length > 0) applyEqualAngles(net, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
-  }, [applyEqualAngles, equalAnglePicks, net, otherSettings.marksLikeHinges, pushHistory]);
+    if (candidates.length > 0) applyMagnetShape(net, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
+  }, [applyMagnetShape, equalAnglePicks, net, otherSettings.marksLikeHinges, pushHistory]);
+
+  // The shapes of a ring differ everywhere, not at one point that could be picked in 3D. The nearest one is applied at once.
+  useEffect(() => {
+    if (magnetRequiresEnter && magnetPreviewState?.preview.isRing && magnetPreviewState.preview.candidates.length > 0) {
+      commitMagnetRequest(magnetPreviewState.request, net, undefined, magnetPreviewState.preview);
+    }
+  }, [magnetPreviewState]);
 
   // The other shapes stay at hand until the net changes or the next pick is made.
-  const equalAngleResult = activeTool === 'magnet' && lastMagnetAction?.equalAngles?.net === net ? lastMagnetAction.equalAngles : null;
+  const magnetShapes = activeTool === 'magnet' && lastMagnetAction?.shapes?.net === net ? lastMagnetAction.shapes : null;
 
-  const showOtherEqualAngleShape = useCallback((step: 1 | -1) => {
-    if (!lastMagnetAction || !equalAngleResult) return;
-    const { candidates, index } = equalAngleResult;
-    if (candidates.length > 1) applyEqualAngles(lastMagnetAction.baseNet, candidates, (index + step + candidates.length) % candidates.length, replaceHistory);
-  }, [applyEqualAngles, equalAngleResult, lastMagnetAction, replaceHistory]);
+  const showOtherMagnetShape = useCallback((step: 1 | -1) => {
+    if (!lastMagnetAction || !magnetShapes) return;
+    const { candidates, index } = magnetShapes;
+    if (candidates.length > 1) applyMagnetShape(lastMagnetAction.baseNet, candidates, (index + step + candidates.length) % candidates.length, replaceHistory);
+  }, [applyMagnetShape, magnetShapes, lastMagnetAction, replaceHistory]);
 
   const handleReverseLastMagnet = useCallback(() => {
-    if (equalAngleResult) showOtherEqualAngleShape(1);
+    if (magnetShapes) showOtherMagnetShape(1);
     if (!lastMagnetAction?.alternateUpdates) return;
     const nextNet = applyMagnetUpdates(lastMagnetAction.baseNet, lastMagnetAction.alternateUpdates);
     if (refusesFold(nextNet)) return;
@@ -1587,7 +1636,7 @@ const App: React.FC = () => {
       primaryUpdates: lastMagnetAction.alternateUpdates,
       alternateUpdates: lastMagnetAction.primaryUpdates
     });
-  }, [applyMagnetUpdates, equalAngleResult, lastMagnetAction, pushHistory, showOtherEqualAngleShape]);
+  }, [applyMagnetUpdates, magnetShapes, lastMagnetAction, pushHistory, showOtherMagnetShape]);
 
   const handleEmptySpaceShortcut = useCallback((shortcut: ShortcutDefinition) => {
     if (shortcutToId(shortcut) === shortcutToId(shortcuts.reverseLastMagnet)) {
@@ -2047,11 +2096,11 @@ const App: React.FC = () => {
           if (!equalAnglePicks.picksPairs) setEqualAnglePicks(confirmHinges(equalAnglePicks));
           return;
         }
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          e.preventDefault();
-          showOtherEqualAngleShape(e.key === 'ArrowRight' ? 1 : -1);
-          return;
-        }
+      }
+      if (magnetShapes && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        showOtherMagnetShape(e.key === 'ArrowRight' ? 1 : -1);
+        return;
       }
       if (activeTool === 'magnet' && magnetMode !== 'regular' && selectedMagnetEdges.length > 0 && !picksMagnetTargets && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -2133,7 +2182,7 @@ const App: React.FC = () => {
     net,
     magnetRequiresEnter,
     equalAnglePicks,
-    showOtherEqualAngleShape,
+    showOtherMagnetShape, magnetShapes,
     ringAnglesLeft,
     ringFold,
     ringPreview,
@@ -2256,12 +2305,12 @@ const App: React.FC = () => {
     if (!picksPairs) {
       if (open > 0) return t('Equal hinge angles: group {group} has {hinges}. Press Enter when it is complete', { group, hinges: count(open, 'hinge') });
       if (group > 1) return t('Equal hinge angles: click the hinges of group {group}, or press Enter again if there are no more', { group });
-      if (!equalAngleResult) {
+      if (!magnetShapes) {
         return t(otherSettings.marksLikeHinges
           ? 'Equal hinge angles: click a hinge to mark all of its kind (Ctrl+click: only this one)'
           : 'Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of its kind)');
       }
-      const { candidates, index } = equalAngleResult;
+      const { candidates, index } = magnetShapes;
       const angles = candidates[index].angles.map(angle => `${angle.toFixed(4)}°`).join(', ');
       return t('Equal hinge angles: {text}', { text: candidates.length > 1 ? t('{angles}  (← / → for the other shapes)', { angles }) : angles });
     }
@@ -2269,14 +2318,16 @@ const App: React.FC = () => {
     return t(equalAngleTarget === 'edge'
       ? 'Equal hinge angles: click 2 edges that have to meet ({n}/2)'
       : 'Equal hinge angles: click 2 vertices that have to meet ({n}/2)', { n: waiting ? 1 : 0 });
-  }, [equalAnglePicks, equalAngleProblem, equalAngleResult, equalAngleTarget, language, otherSettings.marksLikeHinges]);
+  }, [equalAnglePicks, equalAngleProblem, magnetShapes, equalAngleTarget, language, otherSettings.marksLikeHinges]);
   const magnetInstruction = useMemo(() => {
     const confirmSuffix = magnetRequiresEnter ? ` ${t('Press Enter to apply.')}` : '';
     const validationError = currentMagnetRequestState.validationError;
+    if (magnetShapes) return t(magnetShapes.candidates.length > 1 ? 'Magnet: the nearest shape is folded (← / → for the other shapes)' : 'Magnet: the only shape found is folded');
     if (magnetMode === 'regular') {
       if (selectedMagnetEdges.length < 2) {
         return t('Regular magnet: select 2 edges sharing a live 3D vertex ({n}/2)', { n: selectedMagnetEdges.length });
       }
+      if (magnetPreviewState?.preview.error) return t('Magnet: {error}', { error: magnetPreviewState.preview.error });
       return t('Regular magnet: choose the intersection in 3D (green = selected, red = alternate)') + confirmSuffix;
     }
     const picksVertices = magnetMode === 'vertex';
@@ -2297,7 +2348,7 @@ const App: React.FC = () => {
     if (error) return `${title}: ${error}`;
     if (isSingleHinge && magnetPreviewState?.preview.candidates.length === 1) return t('{title}: the hinge turns until they meet.', { title }) + confirmSuffix;
     return t('{title}: choose the intersection in 3D (green = selected, red = alternate)', { title }) + confirmSuffix;
-  }, [currentMagnetRequestState.validationError, language, magnetMode, magnetPreviewState, magnetRequiresEnter, picksMagnetTargets, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
+  }, [currentMagnetRequestState.validationError, language, magnetMode, magnetPreviewState, magnetRequiresEnter, magnetShapes, picksMagnetTargets, selectedMagnetEdges.length, selectedMagnetTargetEdges.length, selectedMagnetVertices.length]);
   const measureInstruction = (() => {
     const n = measurePicks.length;
     if (measureKind === 'distance') return t('Distance: click 2 vertices ({n}/2)', { n });
@@ -2402,14 +2453,14 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {activeTool === 'magnet' && magnetMode === 'equal' && (equalAnglePicks.picksPairs || (equalAngleResult && equalAngleResult.candidates.length > 1)) && (
+        {activeTool === 'magnet' && ((magnetMode === 'equal' && equalAnglePicks.picksPairs) || (magnetShapes && magnetShapes.candidates.length > 1)) && (
           <EqualAnglePopup
             uiTheme={uiTheme}
-            target={equalAnglePicks.picksPairs ? equalAngleTarget : null}
+            target={magnetMode === 'equal' && equalAnglePicks.picksPairs ? equalAngleTarget : null}
             onTargetChange={setEqualAngleTarget}
-            shapeIndex={equalAngleResult?.index ?? 0}
-            shapeCount={equalAngleResult?.candidates.length ?? 0}
-            onOtherShape={showOtherEqualAngleShape}
+            shapeIndex={magnetShapes?.index ?? 0}
+            shapeCount={magnetShapes?.candidates.length ?? 0}
+            onOtherShape={showOtherMagnetShape}
           />
         )}
 
@@ -2418,7 +2469,7 @@ const App: React.FC = () => {
             uiTheme={uiTheme}
             chosen={ringChosen}
             left={ringAnglesLeft}
-            hasShape={!ringResult || ringResult.shapes.length > 0}
+            status={!ringResult || ringResult.shapes.length > 0 ? 'found' : ringResult.status}
             shapeIndex={ringResult?.index ?? 0}
             shapeCount={ringResult?.shapes.length ?? 0}
             onOtherShape={showOtherRingShape}

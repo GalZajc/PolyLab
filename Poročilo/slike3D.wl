@@ -104,3 +104,14 @@ export["luknja", show[
 	},
 	{0.5, -2.6, 1.5}, 260
 ]];
+
+(* ---- Magneta na sklenjenih krogih ---- *)
+(* pogled z zunanje strani na stik, ki je moder *)
+towards[body_] := With[{middle = Mean[Flatten[body["faces"], 1]]}, Normalize[Mean[body["stik"]] - middle]];
+corner = data["magneta"]["oglisci"];
+edge = data["magneta"]["robova"];
+magnets = {
+	show[{faces[corner], hinges[corner], {blue, Specularity[0], Sphere[First[corner["stik"]], 2 dot]}}, 3 towards[corner] + {-1.6, -1.2, 0.9}, 260],
+	show[{faces[edge], hinges[edge], {blue, Thickness[3.2 line], Line[edge["stik"]]}}, 3 towards[edge] + {0.4, 0.3, 0.8}, 260]
+};
+export["magneta", GraphicsRow[ImageCrop[Rasterize[#, ImageResolution -> resolution]] & /@ magnets, ImageSize -> 420]];

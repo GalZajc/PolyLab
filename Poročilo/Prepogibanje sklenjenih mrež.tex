@@ -1,9 +1,10 @@
 % Prevajanje iz mape Poročilo:  pdflatex "Prepogibanje sklenjenih mrež.tex"  (dvakrat)
 \documentclass[12pt,a4paper]{article}
 \usepackage[utf8]{inputenc}
+\usepackage{cmap}
 \usepackage[T1]{fontenc}
 \usepackage[slovene]{babel}
-\usepackage[scaled=0.95]{helvet}
+\usepackage[scale=0.95]{tgheros} % Helvetica s pravimi črkami č, da se besedilo iz PDF-ja pravilno kopira
 \renewcommand{\familydefault}{\sfdefault}
 \usepackage[margin=1.5cm]{geometry}
 \usepackage{amsmath,amssymb,bm}
@@ -35,6 +36,8 @@ Poročilo razloži, kako PolyLab prepogiba mrežo, v kateri ploskve okoli kakega
 \item Pri istih izbranih kotih okoli enega oglišča obstajata natanko dve obliki ali pa nobena.
 \item Sredi velike mreže ne velja $n-3$ za vsako oglišče posebej, ker si sosednja oglišča delijo pregibe. Trikotna mreža brez lukenj ima skupaj toliko prostih kotov, kolikor ima robnih oglišč, minus $3$.
 \item Za splošno mrežo preprosta formula ne obstaja, zato program proste kote izmeri.
+\item Če s kakimi koti že pri enem samem oglišču ni oblike, program to dokaže. Pri zgubanih mrežah obliko poišče s preskoki, ki jih pravi papir ne zmore.
+\item Tudi magneti prepogibajo sklenjene kroge. Pogoj, da se dve mesti stakneta, se kar pridruži enačbam za kroge.
 \end{itemize}
 
 \section{V čem je težava}
@@ -154,7 +157,19 @@ Po enačbi~(\ref{notranji}) je
 \end{equation}
 Pri zrcalni obliki leži veliki trikotnik na drugi strani, zato $\gamma_2$ zamenja predznak in dobimo $\alpha_2=204{,}60\st$, kar je isto kot $-155{,}40\st$. Enako izračunamo še ostala kota: v prvi obliki sta $\alpha_4=16{,}73\st$ in $\alpha_6=-13{,}56\st$. Program da za obe obliki iste vrednosti.
 
-\textbf{Zgled brez oblike.} Pri $\alpha_1=170\st$, $\alpha_3=0\st$ in $\alpha_5=90\st$ so stranice $8{,}66\st$, $120\st$ in $75{,}52\st$. Ker je $120>8{,}66+75{,}52$, trikotnika ni. Program takrat napiše, da oblike ni bilo mogoče najti.
+\textbf{Zgled brez oblike.} Pri $\alpha_1=170\st$, $\alpha_3=0\st$ in $\alpha_5=90\st$ so stranice $8{,}66\st$, $120\st$ in $75{,}52\st$. Ker je $120>8{,}66+75{,}52$, trikotnika ni. Program takrat napiše, da oblika ne obstaja.
+
+\subsection{Kdaj oblike zanesljivo ni}
+\label{nemogoce}
+
+Pravilo za tri proste pregibe se razširi na poljubno število. Naj bo okoli oglišča izbranih največ $n-3$ kotov. Neizbrani pregibi so tedaj oglišča mnogokotnika na krogli, verige med njimi pa njegove stranice z znanimi dolžinami $d_1,\dots,d_m$. Tak mnogokotnik lahko sklenemo natanko tedaj, ko nobena stranica ni daljša od vseh drugih skupaj:
+\begin{equation}
+\boxed{\;2\max_i d_i\le d_1+d_2+\dots+d_m\;}
+\label{obstoj}
+\end{equation}
+Da je pogoj potreben, je jasno: druge stranice morajo premostiti razdaljo med krajiščema najdaljše. Zakaj zadošča? Ko stranice po vrsti dodajamo na eno verigo in jih pri tem sučemo, se razdalja med njenima koncema zvezno spreminja med najmanjšo in največjo možno vrednostjo, zato vmes zavzame tudi pravo. Na krogli bi lahko nagajalo le še to, da je celoten obseg večji od $360\st$. Kot smo videli, se to v ravno narisani mreži ne more zgoditi, ker so vsi loki skupaj dolgi natanko $360\st$.
+
+Program pogoj~(\ref{obstoj}) preveri pri vsakem notranjem oglišču, še preden začne iskati. Če kje ni izpolnjen, napiše \emph{»S temi koti oblika ne obstaja«}. To je dokaz in ne samo neuspešno iskanje.
 
 \section{Zakaj je ravno stanje posebno}
 \label{ravno}
@@ -351,7 +366,33 @@ Slika~\ref{konvergenca} kaže, kako hitro gre. Pri zgubani mreži se število pr
 
 Če bi izbrane kote takoj nastavil na končno vrednost, bi se lahko račun ujel v obliko, ki s trenutno nima zveze. Program zato izbrane pregibe suče po korakih do $0{,}15$ radiana ($8{,}6\st$) in po vsakem mrežo zapre, ostali pregibi pa sledijo. Tako kot pravi papir. Kjer se zatakne, korak zmanjša.
 
-Papir se lahko na poti zatakne tudi, če končna oblika obstaja, poleg tega so oblike pogosto vsaj dve. Zato program poskusi še z več začetnih stanj: z zadnje prikazane oblike, z naključno zgubanih oblik v bližini in s povsem naključnih kotov. Vse različne oblike razvrsti po podobnosti s trenutno, s tipkama $\leftarrow$ in $\rightarrow$ pa preklapljaš med njimi. Oblike, v katerih bi se ploskev prepognila čisto nazaj na sosednjo ($180\st$), izpusti, če obstaja kaj drugega.
+Oblike so pogosto vsaj dve. Program jih išče z več začetnih stanj, razvrsti jih po podobnosti s trenutno, s tipkama $\leftarrow$ in $\rightarrow$ pa preklapljaš med njimi. Oblike, v katerih bi se ploskev prepognila čisto nazaj na sosednjo ($180\st$), izpusti, če obstaja kaj drugega.
+
+\subsection{Ko se papir zatakne: preskok}
+\label{preskok}
+
+Pri zgubani mreži zgibanje po korakih pogosto odpove, čeprav oblika obstaja. Vzrok smo že srečali: pri istih kotih sta okoli enega oglišča možni dve obliki, zrcalni ena drugi. Pri $V_n$ notranjih ogliščih je takih izbir do $2^{V_n}$. Papir med njimi ne more prehajati, ne da bi se vmes odprl. Če torej že prvi vpisani kot mrežo zavije na napačno stran, se nekje pozneje zatakne, in od tam ne pomaga noben majhen korak več.
+
+Računalnik ni vezan na pot. V mnogokotniku na krogli lahko vzame dve oglišči in vse, kar je med njima, prezrcali čez njuno zveznico (slika~\ref{preskok_slika}). Dolžine stranic ostanejo enake, zato je krog po preskoku še vedno skoraj sklenjen, vendar na drugi veji.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.42\linewidth]{preskok}
+\caption{Preskok na ravninskem zgledu. Oglišči $A$ in $C$ mirujeta, $B$ se prezrcali v $B'$. Vse stranice ostanejo enako dolge, vmesnih leg pa ni.}
+\label{preskok_slika}
+\end{figure}
+
+Iskanje poteka takole:
+\begin{enumerate}
+\setlength{\itemsep}{0pt}
+\item Izbrane kote nastavi na končne vrednosti in z Newtonovimi koraki zmanjšaj vrzeli, kolikor gre. Navadno nekje ostane vrzel, ki se je ne da zapreti.
+\item Naključno izberi oglišče, pri katerem vrzel še je. V njem naredi preskok in vrzeli spet zmanjšaj.
+\item Če je največja vrzel zdaj manjša, novo stanje obdrži, sicer se vrni na prejšnje. Ponavljaj, dokler vrzeli ne izginejo.
+\item Če dolgo ni napredka, začni znova z drugega začetka.
+\end{enumerate}
+V tretjem koraku program včasih sprejme tudi nekoliko slabše stanje, da se ne ujame. Kako dolgo naj vztraja, vnaprej ni jasno: majhnim mrežam koristijo hitri novi začetki, velikim pa potrpežljivost. Zato je dolžina poskusov po vrsti $1,2,1,4,1,2,1,8,\dots$ (v enotah po 25 neuspelih preskokov), tako da pridejo na vrsto vse.
+
+Iskanje teče v kratkih kosih med izrisi, zato okno medtem ostane odzivno in kaže napis \emph{»Iščem obliko«}. Po eni minuti računanja obupa.
 
 \subsection{Če izbereš premalo kotov}
 
@@ -372,30 +413,80 @@ Pri 486 trikotnikih je pregibov $702$, enačb pa $651$. Vendar ima vsako ogliš�
 \toprule
 trikotnikov & pregibov & prostih kotov & meritev prostih kotov [ms] & zgib enega pregiba [ms] \\
 \midrule
-6 & 6 & 3 & 1 & 1 \\
-24 & 30 & 9 & 10 & 8 \\
-54 & 72 & 15 & 19 & 22 \\
-96 & 132 & 21 & 41 & 34 \\
-216 & 306 & 33 & 135 & 207 \\
-486 & 702 & 51 & 703 & 678 \\
+6 & 6 & 3 & 2 & 1 \\
+24 & 30 & 9 & 6 & 2 \\
+54 & 72 & 15 & 12 & 6 \\
+96 & 132 & 21 & 32 & 18 \\
+216 & 306 & 33 & 140 & 85 \\
+486 & 702 & 51 & 1012 & 380 \\
 \bottomrule
 \end{tabular}
 \caption{Časi enega zagona na tem računalniku. Meritev se izvede enkrat, ob prvem kliku.}
 \label{casi}
 \end{table}
 
+\section{Magneti na sklenjenih krogih}
+\label{magneti}
+
+Magnet poišče kote, pri katerih se dve izbrani mesti stakneta. V drevesu zadošča, da zasuče enega ali dva pregiba. V sklenjenem krogu bi se mreža pri tem raztrgala, zato morajo sodelovati vsi prepleteni pregibi.
+
+Nove teorije za to ne potrebujemo. Naj od ploskve s točko $\mathbf q$ do ploskve s točko $\mathbf p$ vodijo pregibi $1,\dots,k$. Točki sta po zgibu skupaj, kadar je
+\begin{equation}
+T_1T_2\cdots T_k(\mathbf p)-\mathbf q=0 .
+\label{magnet}
+\end{equation}
+To so tri enačbe enake oblike kot premik pri luknji. Pregib $i$ premakne točko za $\ww_i\times(\mathbf p-\mathbf q_i)\,\Delta\alpha_i$, kar že znamo izračunati. Vrzel~(\ref{magnet}) zato samo dodamo v vektor $\g$, vse drugo ostane isto: Newtonov korak zapira kroge in obenem vleče točki skupaj. Pri magnetu za robova dodamo dve taki točki, za vsako krajišče eno. Pri magnetu za enake kote dodamo še enačbe $\alpha_i-\alpha_j=0$.
+
+Rešitev je navadno neskončno, ker po staknitvi ostane še kaj prostosti. Program vzame tisto, ki mrežo najmanj spremeni, in jo takoj zapogne. S tipkama $\leftarrow$ in $\rightarrow$ greš po drugih oblikah.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{magneta}
+\caption{Levo: magnet za enake kote je na šestih trikotnikih staknil nasprotni oglišči, rdeči pregibi imajo enak kot. Desno: navadni magnet je na ravni mreži iz 24 trikotnikov staknil dva sosednja robova. Staknjeni mesti sta modri.}
+\label{magneta}
+\end{figure}
+
+\textbf{Zgled, ki ga lahko preverimo.} Pri šestih trikotnikih staknimo nasprotni oglišči, štirje pregibi, ki ne vodijo do njiju, pa naj imajo enak kot (slika~\ref{magneta} levo). Nastaneta dva trojna kota z enakostraničnimi ploskvami, torej dva vogala pravilnega tetraedra. Med ploskvama tetraedra je kot $\arccos\frac13$, zato mora biti
+\begin{equation}
+|\alpha|=180\st-\arccos\tfrac13=109{,}4712\st ,
+\end{equation}
+in natanko to vrne tudi program.
+
+\section{Izvoz v Mathematico}
+
+Pri izvozu točnih koordinat program ne prevede decimalk kotov. Iz približne oblike prebere samo, katera oglišča so v prostoru skupaj, in iz tega z Newtonovo metodo na 220 mest izračuna vse kote. Pri sklenjenem krogu so taka oglišča že tista ob zadnjem pregibu kroga, zato se neizbrani koti določijo sami. Število z 220 mesti nato pretvori v izraz s koreni.
+
+Za preizkus smo izvozili osem prepognjenih mrež in izvožene koordinate primerjali s tistimi v programu. Največja razlika v razdaljah med oglišči je bila $8\cdot10^{-10}$ stranice. Pri šestih trikotnikih s koti $60\st$ ali $\arccos\frac13$, pri sliki~\ref{magneta} levo, pri dveh cikcakastih mrežah iz rombov in pri obroču z luknjo so bile vse koordinate točni izrazi. Kjer koti niso posebni, takih izrazov ni ali pa so predolgi. Pri kotih $70\st$, $40\st$ in $30\st$ sta ostali brez izraza dve oglišči od sedmih, pri 54 trikotnikih z enim izbranim kotom $50\st$ pa 34 od 37. Take koordinate se izvozijo na 30 mest in program jih prešteje.
+
 \section{Preverjanje in meje}
 
 \textbf{Eno oglišče.} Izpeljavo s kroglo smo primerjali s programom na 300 naključnih ogliščih s petimi do osmimi ploskvami in naključnimi izbranimi koti. Osem primerov je bilo preblizu meje, ko se obe obliki zlijeta, zato smo jih izpustili. Pri ostalih 292 se je oboje vedno ujemalo: v 174 primerih je trikotnik obstajal in program je našel natanko dve obliki, v 118 primerih ga ni bilo in program ni našel nobene.
 
-\textbf{Več oglišč.} Tu točne rešitve za primerjavo nimamo. Preizkus je zato potekal tako, da je program najprej naredil naključno zgubano obliko, nato pa smo njene kote vpisovali enega za drugim, kot bi jih vpisoval uporabnik. Pri mrežah do 24 trikotnikov, kvadratnih mrežah in obročih je do konca prišel v vseh poskusih. Pri 54 močno zgubanih trikotnikih je do zadnjega kota prišel približno v polovici poskusov, pri 96 pa v dveh poskusih nobenkrat.
+\textbf{Več oglišč.} Tu točne rešitve za primerjavo nimamo. Program je zato najprej naredil naključno zgubano obliko s tipičnim kotom okoli $57\st$, nato pa smo njene kote vpisovali enega za drugim, kot bi jih vpisoval uporabnik. Oblika torej vsakič zagotovo obstaja. Rezultati so v tabeli~\ref{zgubane}. Prejšnja različica, ki je znala mrežo samo zgibati po korakih, je pri 54 trikotnikih v podobnem preizkusu prišla do konca v enem poskusu od petnajstih.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrrr}
+\toprule
+trikotnikov & notranjih oglišč & kotov za vpis & poskusov brez napake & vpisov brez najdene oblike \\
+\midrule
+24 & 7 & 9 & 20 od 20 & 0 od 180 \\
+54 & 19 & 15 & 19 od 20 & 1 od 300 \\
+96 & 37 & 21 & 3 od 8 & 11 od 168 \\
+\bottomrule
+\end{tabular}
+\caption{Vpisovanje kotov močno zgubane mreže. Običajen vpis je rešen v manj kot $0{,}15$ sekunde, najtežji pa porabijo celo minuto.}
+\label{zgubane}
+\end{table}
+
+\textbf{Magneti.} Na 24 trikotnikih, ki so bili že malo zapognjeni, smo naključno izbrali po 99 parov za vsak magnet. Nobena od dobljenih oblik ni bila raztrgana, izbrani mesti pa sta se vedno stikali na manj kot $10^{-11}$ stranice. Navadni magnet je obliko našel vsakič, pri vseh 99 parih pa bi se mreža brez upoštevanja krogov raztrgala. Magnet za oglišči jo je našel v 72 primerih, magnet za robova v 62. Preostalih parov verjetno ni mogoče stakniti: v podobnem preizkusu na 23 zavrnjenih parih tudi skoraj sedemkrat daljše iskanje ni našlo ničesar.
 
 Od tod sledijo meje, ki jih je dobro poznati:
 \begin{itemize}
 \setlength{\itemsep}{0pt}
-\item Pri enem oglišču je odgovor »oblike ni« zanesljiv. Pri velikih, močno zgubanih mrežah pomeni samo, da je program v odmerjenem času ni našel.
-\item Program ne preverja, ali gre ena ploskev skozi drugo. Oblika je lahko računsko pravilna, iz papirja pa neizvedljiva.
-\item Magneti sklenjenih krogov ne prepogibajo. Če bi se mreža pri tem raztrgala, zgib zavrnejo.
+\item Napis \emph{»S temi koti oblika ne obstaja«} je zanesljiv. Napis \emph{»Oblike s temi koti ni bilo mogoče najti«} pomeni samo, da je program v eni minuti ni našel. Do njega lahko pride pri zadnjih kotih velikih, močno zgubanih mrež.
+\item Ploskve smejo iti druga skozi drugo. To je namerno, saj drugače ne bi mogel sestaviti zvezdastih poliedrov, na primer zvezdastega dodekaedra.
 \item Če sklenjenega kroga ne potrebuješ, je rez s škarjami (\koda{C}) preprostejši: mreža postane spet drevo in vsak kot je prost.
 \end{itemize}
 
@@ -409,19 +500,23 @@ Od tod sledijo meje, ki jih je dobro poznati:
 mesto & naloga \\
 \midrule
 \koda{getRings} v \koda{utils/cuts.ts} & najde pregibe v sklenjenih krogih in jih združi v povezane skupine \\
-\koda{findLoops} v \koda{utils/ringFold.ts} & sestavi krog okoli vsakega notranjega oglišča in vsake luknje \\
+\koda{findLoops} v \koda{utils/foldSystem.ts} & sestavi krog okoli vsakega notranjega oglišča in vsake luknje \\
 \koda{evaluate} & izračuna vrzeli $\g$ in matriko $J$ \\
 \koda{close} & Newtonova metoda z najmanjšim popravkom \\
-\koda{getMotionNear}, \koda{findMotions} & izmerita proste kote v treh korakih iz razdelka~\ref{meritev} \\
+\koda{settle}, \koda{flip} & najmanjše vrzeli od danega stanja in preskok \\
+\koda{descend} & iskanje s preskoki iz razdelka~\ref{preskok} \\
+\koda{getMotionNear}, \koda{findMotions} v \koda{utils/ringFold.ts} & izmerita proste kote v treh korakih iz razdelka~\ref{meritev} \\
 \koda{getChoices} & pove, koliko kotov je še prostih in katere pregibe se da izbrati \\
 \koda{foldTo} & suče izbrane pregibe po korakih \\
 \koda{relax}, \koda{tidy} & najmanjša sprememba in čiščenje drobnih ostankov \\
-\koda{solve} & zbere vse oblike in jih razvrsti \\
+\koda{isImpossible} & pogoj~(\ref{obstoj}) za vsako notranje oglišče \\
+\koda{search} & zbere vse oblike in jih razvrsti \\
+\koda{utils/ringMagnet.ts} & magneti iz razdelka~\ref{magneti} \\
 \koda{components/RingFoldPanel.tsx} & okno z izbranimi koti \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Vse nastavitve, na primer velikost korakov in časovne omejitve, so zbrane na začetku iste datoteke kot \koda{solve}. Slike in številke v poročilu znova naredi ukaz \koda{python Poročilo/slike.py}, ki uporablja isto kodo kot program.
+{\sloppy Vse nastavitve, na primer velikost korakov in časovne omejitve, so zbrane na začetku datotek \koda{foldSystem.ts}, \koda{ringFold.ts} in \koda{ringMagnet.ts}. Slike in številke v poročilu znova naredi ukaz \koda{python Poročilo/slike.py}, ki uporablja isto kodo kot program.\par}
 
 \end{document}

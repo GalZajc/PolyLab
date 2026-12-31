@@ -72,9 +72,13 @@ When gluing makes a net touch itself along more edges, PolyLab asks which of the
 
 If nothing is cut, the hinges form a ring around a point and can only fold together. Edges that are apart in 3D cannot both be hinges.
 
-A click on such a hinge starts folding the ring. All hinges that are entangled with it blink red. The chosen ones are steady red, and the panel takes their angles and says how many are still to be chosen; the others follow. One point with `n` hinges needs `n − 3` angles, a mesh of triangles without holes as many as it has vertices on its border, minus 3. `←` and `→` show other shapes with the same angles, `Enter` folds and `Esc` cancels. Folding with fewer angles is possible after a warning: the remaining hinges then turn as little as possible. In large, strongly crumpled meshes PolyLab may not find a shape although it exists. Magnets do not fold rings.
+A click on such a hinge starts folding the ring. All hinges that are entangled with it blink red. The chosen ones are steady red, and the panel takes their angles and says how many are still to be chosen; the others follow. One point with `n` hinges needs `n − 3` angles, a mesh of triangles without holes as many as it has vertices on its border, minus 3. `←` and `→` show other shapes with the same angles, `Enter` folds and `Esc` cancels. Folding with fewer angles is possible after a warning: the remaining hinges then turn as little as possible. PolyLab says so if there is certainly no shape with the chosen angles. In large, strongly crumpled meshes it searches for up to a minute and may then still have missed a shape that exists.
 
-Cuts are found in `utils/cuts.ts` and rings are folded in `utils/ringFold.ts`, with their parameters at the top. How folding rings works is derived step by step, in Slovenian, in `Poročilo/Prepogibanje sklenjenih mrež.pdf`.
+Magnets fold rings too. All entangled hinges follow, the shape that changes the net least is folded at once, and `←` and `→` show the others.
+
+Faces may pass through each other, as in star polyhedra.
+
+Cuts are found in `utils/cuts.ts`. Rings are folded in `utils/ringFold.ts` and by magnets in `utils/ringMagnet.ts`, both with the solver in `utils/foldSystem.ts`; the parameters are at the top of each file. How folding rings works is derived step by step, in Slovenian, in `Poročilo/Prepogibanje sklenjenih mrež.pdf`.
 
 ## Magnet for Equal Hinge Angles
 

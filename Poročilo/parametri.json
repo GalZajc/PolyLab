@@ -11,5 +11,9 @@
   "miura_kot": 70,
   "luknja_kot": 50,
   "nakljucni_poskusi": 300,
-  "polmeri_za_cas": [1, 2, 3, 4, 6, 9]
+  "polmeri_za_cas": [1, 2, 3, 4, 6, 9],
+  "zgubane_kot": 57,
+  "zgubane": [{ "polmer": 2, "poskusov": 20 }, { "polmer": 3, "poskusov": 20 }, { "polmer": 4, "poskusov": 8 }],
+  "magneti": { "polmer": 2, "poskusov": 100 },
+  "hkrati": 6
 }

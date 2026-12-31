@@ -3,74 +3,18 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { PolyNet } from '../types';
 import { isTorn } from '../utils/cuts';
-import { applyMatrix4, compute3DLayout, createTransform2D, getEdgeWorldPoints } from '../utils/math';
+import { getEqualAnglePreview } from '../utils/equalAngles';
+import { getEdgesAtOneVertex } from '../utils/magnetOptions';
+import { applyMatrix4, compute3DLayout, getRegularMagnetGuidePreview } from '../utils/math';
 import { RingFold } from '../utils/ringFold';
+import { getRingMagnetPreview } from '../utils/ringMagnet';
+import { createMeshes, Point } from './mreze';
 
 const [, , parametersPath, folder] = process.argv;
 const P = JSON.parse(readFileSync(parametersPath, 'utf8'));
 const A: number = P.stranica;
 const DEG = 180 / Math.PI;
-let seed: number = P.seme;
-const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-
-type Point = { x: number; y: number };
-
-// ---- Mreže ----
-function join(polygons: Point[][]): PolyNet {
-  const faces: any = {};
-  polygons.forEach((points, i) => {
-    const center = { x: points.reduce((s, p) => s + p.x, 0) / points.length, y: points.reduce((s, p) => s + p.y, 0) / points.length };
-    const vertices = points.map(p => ({ x: p.x - center.x, y: p.y - center.y }));
-    faces[`f${i}`] = { id: `f${i}`, def: { type: 'custom', vertices, color: '#fbbf24' }, transform: { ...center, rotation: 0 }, parentId: null, parentEdgeIndex: null, myEdgeIndex: null };
-  });
-  const edges = Object.values(faces).flatMap((f: any) => f.def.vertices.map((_: any, e: number) => (
-    { f: f.id, e, p: getEdgeWorldPoints(f.def.vertices, createTransform2D(f.transform.x, f.transform.y, 0), e) }
-  )));
-  const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.01;
-  const connections: any[] = [];
-  edges.forEach((a, i) => edges.slice(i + 1).forEach(b => {
-    if (a.f !== b.f && near(a.p[0], b.p[1]) && near(a.p[1], b.p[0])) connections.push({ id: `${a.f}-${b.f}`, faceAId: a.f, edgeAIndex: a.e, faceBId: b.f, edgeBIndex: b.e, foldAngle: 0 });
-  }));
-  return { faces, connections };
-}
-
-function triangles(r: number, shake = 0): Point[][] {
-  const h = A * Math.sqrt(3) / 2;
-  const points = new Map<string, Point>();
-  const at = (i: number, j: number) => {
-    const key = `${i},${j}`;
-    if (!points.has(key)) points.set(key, { x: A * i + A / 2 * j + shake * A * (random() - 0.5), y: h * j + shake * A * (random() - 0.5) });
-    return points.get(key)!;
-  };
-  const inside = (i: number, j: number) => Math.max(Math.abs(i), Math.abs(j), Math.abs(i + j)) <= r;
-  const out: Point[][] = [];
-  for (let i = -r; i <= r; i += 1) for (let j = -r; j <= r; j += 1) {
-    if (inside(i, j) && inside(i + 1, j) && inside(i, j + 1)) out.push([at(i, j), at(i + 1, j), at(i, j + 1)]);
-    if (inside(i + 1, j) && inside(i, j + 1) && inside(i + 1, j + 1)) out.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
-  }
-  return out;
-}
-
-function grid(m: number, n: number, at: (i: number, j: number) => Point, isHole = (_i: number, _j: number) => false): Point[][] {
-  const out: Point[][] = [];
-  for (let i = 0; i < m; i += 1) for (let j = 0; j < n; j += 1) if (!isHole(i, j)) out.push([at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
-  return out;
-}
-const square = (i: number, j: number) => ({ x: A * i, y: A * j });
-const miura = (i: number, j: number) => ({ x: A * i + (j % 2 ? 0.3 * A : 0), y: 0.92 * A * j });
-const crooked = () => {
-  const points = new Map<string, Point>();
-  return (i: number, j: number) => {
-    const key = `${i},${j}`;
-    if (!points.has(key)) points.set(key, { x: A * (i + 0.3 * (random() - 0.5)), y: A * (j + 0.3 * (random() - 0.5)) });
-    return points.get(key)!;
-  };
-};
-const fan = (directions: number[]): Point[][] => {
-  const rim = directions.map(angle => ({ x: A * Math.cos(angle / DEG), y: A * Math.sin(angle / DEG) }));
-  return rim.map((p, i) => [{ x: 0, y: 0 }, p, rim[(i + 1) % rim.length]]);
-};
-const hexagon = (cx: number, cy: number): Point[] => Array.from({ length: 6 }, (_, k) => ({ x: cx + A * Math.cos((30 + 60 * k) / DEG), y: cy + A * Math.sin((30 + 60 * k) / DEG) }));
+const { random, join, fan, triangles, grid, square, miura, crooked, hexagon } = createMeshes(A, P.seme);
 
 // ---- Pomožno ----
 const withAngles = (net: PolyNet, fold: RingFold, angles: number[]): PolyNet => ({
@@ -186,7 +130,7 @@ results.izmenicno = P.izmenicno_koti.flatMap((a: number) => (
     const net = join(polygons);
     const fold = new RingFold(net, net.connections[0].id);
     const points = new Set(polygons.flat().map(({ x, y }) => `${x.toFixed(3)},${y.toFixed(3)}`)).size;
-    const inner = (fold as any).loops.filter(({ isHole }: { isHole: boolean }) => !isHole).length;
+    const inner = (fold as any).loops.filter(({ points }: { points: unknown[] }) => points.length === 0).length;
     const motions = [...new Set((fold as any).motions.map((motion: unknown[]) => motion.length))] as number[];
     return { name, faces: polygons.length, hinges: net.connections.length, inner, border: points - inner, holes, equations: (fold as any).rows, measured: motions.length ? motions.sort((a, b) => b - a) : [0], start: fold.getChoices([]).left };
   });
@@ -270,9 +214,45 @@ results.izmenicno = P.izmenicno_koti.flatMap((a: number) => (
   };
 }
 
+// 9. Magneta na sklenjenih krogih
+{
+  const turned = (net: PolyNet, updates: { connId: string; delta: number }[]): PolyNet => ({
+    ...net, connections: net.connections.map(conn => ({ ...conn, foldAngle: (conn.foldAngle || 0) + (updates.find(({ connId }) => connId === conn.id)?.delta ?? 0) }))
+  });
+  // nasprotni oglišči šestih trikotnikov se stakneta, štirje pregibi, ki ne vodijo do njiju, imajo enak kot
+  const vertexAt = (angle: number) => {
+    const face = six.faces[Object.keys(six.faces)[angle / 60]];
+    return { faceId: face.id, vertexIndex: 1 }; // fan: središče, rob pri tem kotu, naslednji
+  };
+  const between = around.filter((_, k) => { const conn = six.connections.find(({ id }) => id === around[k])!; const v = six.faces[conn.faceAId]; const [p, q] = [v.def.vertices[conn.edgeAIndex], v.def.vertices[(conn.edgeAIndex + 1) % 3]]; return Math.abs(p.y - q.y) > 1; });
+  const groups = [between.map(id => { const conn = six.connections.find(conn => conn.id === id)!; return { faceId: conn.faceAId, edgeIndex: conn.edgeAIndex }; })];
+  const { candidates } = getEqualAnglePreview(six, { groups, pairs: [[vertexAt(0), vertexAt(180)]] });
+  const best = candidates.reduce((p, q) => (q.updates.length < p.updates.length ? q : p));
+  // navadni magnet na 24 trikotnikih
+  const patch = join(triangles(2));
+  const first = getEdgesAtOneVertex(patch)[0];
+  const second = getEdgesAtOneVertex(patch, first)[0];
+  const usual = getRegularMagnetGuidePreview(patch, first, second, first.faceId);
+  const [nearest] = getRingMagnetPreview(patch, null, [first, second], usual)!.candidates;
+  /** Mesta v prostoru, ki jih je magnet staknil, v isti legi kot place. */
+  const cornersOf = (net: PolyNet, faceId: string, corners: number[]) => {
+    const { matrices } = compute3DLayout(net, Object.keys(net.faces)[0]);
+    const { vertices } = net.faces[faceId].def;
+    return corners.map(corner => { const { x, y, z } = applyMatrix4({ ...vertices[corner % vertices.length], z: 0 }, matrices[faceId]); return [x / A, y / A, z / A]; });
+  };
+  const [folded, closed] = [turned(six, best.updates), turned(patch, nearest.updates)];
+  results.magneta = {
+    koti: candidates.map(({ angles }) => angles[0]),
+    oglisci: { ...place(folded, between), stik: cornersOf(folded, vertexAt(0).faceId, [vertexAt(0).vertexIndex]) },
+    robova: { ...place(closed), stik: cornersOf(closed, first.faceId, [first.edgeIndex, first.edgeIndex + 1]) },
+    strgano: [isTorn(folded), isTorn(closed), isTorn(turned(patch, usual!.candidates[0].updates))]
+  };
+}
+
 writeFileSync(`${folder}/rezultati.json`, JSON.stringify(results, null, 1));
 const show = (key: string) => console.log(key, JSON.stringify(results[key]));
 ['ni_oblike', 'krogla', 'konvergenca'].forEach(show);
+console.log('magneta', JSON.stringify((results.magneta as any).koti), (results.magneta as any).strgano);
 console.log('dve obliki', (results.dve_obliki as any[]).map(({ angles }) => angles.map((a: number) => +a.toFixed(3)).join(' ')).join(' | '));
 (results.stopnje as any[]).forEach(row => console.log(Object.values(row).map(v => JSON.stringify(v)).join('  ')));
 (results.casi as any[]).forEach(row => console.log(JSON.stringify(row)));

@@ -2743,6 +2743,7 @@ export interface MagnetGuidePreview3D {
   circles: MagnetGuideCircle3D[];
   candidates: MagnetGuideCandidate3D[];
   error?: string; // why there is no candidate
+  isRing?: boolean; // whole shapes of hinges in rings of faces, the nearest one first
 }
 
 function getRegularMagnetGuidePreviewForPair(

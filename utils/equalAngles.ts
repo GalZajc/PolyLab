@@ -6,6 +6,7 @@ import {
   applyMatrix4, areFaceDefinitionsEquivalent, build3DCoincidenceGraph, compute3DLayout, createHingeFinder, edgesHaveMatchingLength, faceEdgeRefKey,
   getConnectedComponent, getConnectionForFaceEdge, getPolygonSignedArea, normalize3, sub3
 } from './math';
+import { getEqualAnglePreviewInRings, isInRing } from './ringMagnet';
 
 // ---- Parameters ----
 const MEET_TOLERANCE = 1e-3;        // picks this close have met; an edge is 60 long
@@ -287,6 +288,7 @@ export function getEqualAnglePreview(net: PolyNet, { groups, pairs }: Pick<Equal
   const fail = (error: string): EqualAnglePreview => ({ candidates: [], error });
   if (pairs.flat().some(({ faceId }) => !net.faces[faceId])) return fail(t('a picked face no longer exists.'));
   const connections = groups.map(group => group.flatMap(edge => getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex) || []));
+  if (pairs.length > 0 && isInRing(net, connections.flat().map(({ id }) => id))) return getEqualAnglePreviewInRings(net, connections, pairs);
   const groupOf = new Map(connections.flatMap((group, index) => group.map(({ id }): [string, number] => [id, index])));
 
   const closures: Closure[] = [];

@@ -7,6 +7,7 @@ import csv
 import json
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -134,6 +135,65 @@ def draw_convergence(folder, results):
     save(fig, folder, 'konvergenca')
 
 
+def draw_flip(folder):
+    """Preskok: del mnogokotnika se prezrcali čez zveznico krajišč."""
+    points = {'A': (0, 0), 'B': (0.55, 0.75), 'C': (1.9, 0.35), 'D': (2.1, -0.75), 'E': (0.6, -0.95)}
+    a, b, c = (np.array(points[name]) for name in 'ABC')
+    along = (c - a) / np.linalg.norm(c - a)
+    mirrored = 2 * (a + along * np.dot(b - a, along)) - b
+    fig, ax = plt.subplots(figsize=(3.6, 2.5))
+    ax.plot(*np.transpose([points[name] for name in 'CDEA']), color='black')
+    ax.plot(*np.transpose([a, b, c]), color=RED, lw=1.6 * LINE)
+    ax.plot(*np.transpose([a, mirrored, c]), color=BLUE, lw=1.6 * LINE)
+    ax.plot(*np.transpose([a, c]), color=GRAY, ls=(0, (4, 3)))
+    ax.annotate('', mirrored, b, arrowprops={'arrowstyle': '-|>', 'color': GRAY, 'lw': LINE, 'shrinkA': 6, 'shrinkB': 6, 'mutation_scale': 8})
+    for name, shift in (('A', (-0.13, 0)), ('B', (0, 0.12)), ('C', (0.13, 0.05)), ('D', (0.12, -0.05)), ('E', (-0.05, -0.13))):
+        ax.plot(*points[name], 'o', color='black', ms=np.sqrt(DOT))
+        ax.text(*(np.array(points[name]) + shift), f'${name}$', ha='center', va='center')
+    ax.plot(*mirrored, 'o', color=BLUE, ms=np.sqrt(DOT))
+    ax.text(*(mirrored + (0.03, -0.14)), "$B'$", ha='center', va='center', color=BLUE)
+    ax.set_aspect('equal')
+    ax.axis('off')
+    save(fig, folder, 'preskok')
+
+
+def run_experiments(folder, build):
+    """Požene naključne poskuse v kosih, več hkrati, in vrne vrstice z rezultati."""
+    parameters = json.loads((folder / 'parametri.json').read_text(encoding='utf-8'))
+    script = build('poskusi')
+    pieces = []
+    for size in parameters['zgubane']:
+        step = max(1, 8 // size['polmer'] ** 2 * 2)
+        pieces += [('zgubane', size['polmer'], n, min(n + step, size['poskusov'])) for n in range(0, size['poskusov'], step)]
+    pieces.sort(key=lambda piece: -piece[1])  # najdaljši najprej
+    magnets = parameters['magneti']
+    pieces += [(kind, magnets['polmer'], 0, magnets['poskusov']) for kind in ('navaden', 'oglisci', 'robova')]
+
+    def run(piece):
+        output = subprocess.run([shutil.which('node'), script, folder / 'parametri.json', *map(str, piece)], check=True, cwd=PROJECT, capture_output=True, text=True, encoding='utf-8').stdout
+        return [json.loads(line) for line in output.splitlines()]
+
+    rows = []
+    with ThreadPoolExecutor(parameters['hkrati']) as pool:
+        for done, found in enumerate(pool.map(run, pieces), 1):
+            rows += found
+            print(f'\rposkusi: {done}/{len(pieces)}', end='', flush=True)
+    print()
+    script.unlink()
+    rows.sort(key=lambda row: (row['poskus'], row['trikotnikov'], row['stevilka']))
+    crumpled = [row for row in rows if row['poskus'] == 'zgubane']
+    write_csv(folder / 'zgubane.csv', crumpled)
+    write_csv(folder / 'magneti.csv', [row for row in rows if row['poskus'] != 'zgubane'])
+    for count in sorted({row['trikotnikov'] for row in crumpled}):
+        group = [row for row in crumpled if row['trikotnikov'] == count]
+        print(f"{count} trikotnikov: vsi koti v {sum(row['brez_oblike'] == 0 for row in group)}/{len(group)}, brez oblike {sum(row['brez_oblike'] for row in group)}/{sum(row['kotov'] for row in group)} vpisov, "
+              f"srednji čas {np.median([row['srednji_ms'] for row in group]):.0f} ms, najdaljši {max(row['najdaljsi_ms'] for row in group)} ms")
+    for kind in ('navaden', 'oglisci', 'robova'):
+        group = [row for row in rows if row['poskus'] == kind]
+        print(f"magnet {kind}: {sum(row['oblik'] > 0 for row in group)}/{len(group)} najdenih, strganih {sum(row['strganih'] for row in group)}, največja razdalja {max(row['najvecja_razdalja'] for row in group):.1e}, "
+              f"brez krogov bi strgal {sum(row['navadni_bi_strgal'] for row in group)}, srednji čas {np.median([row['ms'] for row in group]):.0f} ms")
+
+
 def write_csv(path, rows):
     with path.open('w', newline='', encoding='utf-8') as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
@@ -146,9 +206,14 @@ def main():
     folder.mkdir(parents=True)
     IMAGES.mkdir(exist_ok=True)
     shutil.copy(HERE / 'parametri.json', folder)
-    script = folder / 'izracun.mjs'
     node = shutil.which('node')
-    subprocess.run([node, PROJECT / 'node_modules/esbuild/bin/esbuild', HERE / 'izracun.ts', '--bundle', '--platform=node', '--format=esm', '--external:three', f'--outfile={script}', '--log-level=warning'], check=True, cwd=PROJECT)
+
+    def build(name):
+        script = folder / f'{name}.mjs'
+        subprocess.run([node, PROJECT / 'node_modules/esbuild/bin/esbuild', HERE / f'{name}.ts', '--bundle', '--platform=node', '--format=esm', '--external:three', f'--outfile={script}', '--log-level=warning'], check=True, cwd=PROJECT)
+        return script
+
+    script = build('izracun')
     subprocess.run([node, script, folder / 'parametri.json', folder], check=True, cwd=PROJECT)
     script.unlink()
     results = json.loads((folder / 'rezultati.json').read_text(encoding='utf-8'))
@@ -159,9 +224,11 @@ def main():
     draw_crossing(folder, results)
     draw_border(folder)
     draw_convergence(folder, results)
+    draw_flip(folder)
     subprocess.run([shutil.which('wolframscript'), '-file', '../../slike3D.wl'], check=True, cwd=folder)
     for picture in folder.glob('*.png'):
         shutil.copy(picture, IMAGES)
+    run_experiments(folder, build)
     print(folder)
 
 

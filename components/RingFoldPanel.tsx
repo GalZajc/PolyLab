@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LoaderCircle, X } from 'lucide-react';
 import { t } from '../utils/i18n';
 import { MathInput } from './MathInput';
 
@@ -14,7 +14,8 @@ interface RingFoldPanelProps {
   chosen: ChosenHinge[];
   /** How many more angles are free. */
   left: number;
-  hasShape: boolean;
+  /** What came of the search for a shape with the chosen angles. */
+  status: 'found' | 'searching' | 'done' | 'impossible';
   shapeIndex: number;
   shapeCount: number;
   onOtherShape: (step: 1 | -1) => void;
@@ -27,9 +28,10 @@ interface RingFoldPanelProps {
 
 /** The angles that are given for hinges in rings of faces. All other hinges in these rings follow from them. */
 export const RingFoldPanel: React.FC<RingFoldPanelProps> = ({
-  uiTheme, chosen, left, hasShape, shapeIndex, shapeCount, onOtherShape, onAngleChange, onRemove, onPoint, onConfirm
+  uiTheme, chosen, left, status, shapeIndex, shapeCount, onOtherShape, onAngleChange, onRemove, onPoint, onConfirm
 }) => {
   const isDark = uiTheme === 'dark';
+  const hasShape = status === 'found';
   const plain = isDark ? 'hover:bg-[var(--ui-subtle)]' : 'hover:bg-gray-100';
   return (
     <div
@@ -61,7 +63,9 @@ export const RingFoldPanel: React.FC<RingFoldPanelProps> = ({
           </div>
         ))}
       </div>
-      {!hasShape && <div className="mt-2 text-red-500">{t('No shape with these angles was found.')}</div>}
+      {status === 'searching' && <div className="mt-2 flex items-center gap-1.5 text-gray-500"><LoaderCircle size={12} className="animate-spin" />{t('Looking for a shape...')}</div>}
+      {status === 'done' && <div className="mt-2 text-red-500">{t('No shape with these angles was found.')}</div>}
+      {status === 'impossible' && <div className="mt-2 text-red-500">{t('There is no shape with these angles.')}</div>}
       <div className="mt-2 flex items-center gap-1">
         {hasShape && shapeCount > 1 && (
           <>
