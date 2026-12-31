@@ -1,5 +1,5 @@
 // What the tutorial teaches, step by step. A step says what the new tool does and, apart from that, sets a task that the tools before it cannot solve;
-// how to solve it is left to the user. In the texts {magnetTool} is the current shortcut of that action, {Enter} a key that never changes,
+// how to solve it is left to the user. In the texts {magnetTool} is the current shortcut of that action, {Enter} a key or {click} a move of the mouse that never changes,
 // and <Settings> the name of a button as the interface shows it.
 import { Language, PolyNet, ShapeType, ToolName } from '../types';
 import { areTinyDeleted, createChain, createCutTriangle } from './tutorialChain';
@@ -90,8 +90,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'shortcuts',
     title: { en: 'Shortcuts', sl: 'Bližnjice' },
     tool: {
-      en: '<Settings>, <Shortcuts>: all of them, and a click changes one.',
-      sl: '<Settings>, <Shortcuts>: tu so vse, s klikom jih spremeniš.'
+      en: '<Settings>, <Shortcuts>: all of them. {click} changes one.',
+      sl: '<Settings>, <Shortcuts>: tu so vse. {klik} jih spremeni.'
     },
     task: {
       en: 'Open the list of shortcuts.',
@@ -106,8 +106,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'place',
     title: { en: 'Polygons', sl: 'Liki' },
     tool: {
-      en: '{3} to {9} give regular polygons. A click puts them down, and edges snap together.',
-      sl: '{3} do {9} so pravilni večkotniki. Klik jih postavi, robovi se sami primejo.'
+      en: '{3} to {9} give regular polygons. {click} puts them down, and edges snap together.',
+      sl: '{3} do {9} so pravilni večkotniki. {klik} jih postavi, robovi se sami primejo.'
     },
     task: {
       en: 'Join two squares.',
@@ -122,8 +122,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'fold',
     title: { en: 'Fold', sl: 'Prepogni' },
     tool: {
-      en: '{toggle3D} shows 3D, {cancel} drops the polygon in your hand. The angle of a clicked edge is at the bottom.',
-      sl: '{toggle3D} pokaže 3D, {cancel} odloži lik iz roke. Kot kliknjenega roba je spodaj.'
+      en: '{toggle3D} shows 3D, {cancel} drops the polygon in your hand. {click} on an edge shows its angle at the bottom.',
+      sl: '{toggle3D} pokaže 3D, {cancel} odloži lik iz roke. {klik} na rob spodaj pokaže njegov kot.'
     },
     task: {
       en: 'Show 3D and fold the edge between the squares by 90°.',
@@ -137,8 +137,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'cube',
     title: { en: 'Cube', sl: 'Kocka' },
     tool: {
-      en: '{Ctrl} + click selects several edges.',
-      sl: '{Ctrl} + klik izbere več robov.'
+      en: '{Ctrl} + {click} selects several edges.',
+      sl: '{Ctrl} + {klik} izbere več robov.'
     },
     task: {
       en: 'Build a cube.',
@@ -169,8 +169,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'zoom',
     title: { en: 'Tiny squares', sl: 'Drobni kvadratki' },
     tool: {
-      en: 'The wheel zooms towards the mouse, and dragging with it pressed moves the canvas.',
-      sl: 'Kolesce približuje k miški, vlečenje s pritisnjenim koleščkom pa premika površino.'
+      en: '{wheel} zooms towards the mouse, {wheel drag} moves the canvas.',
+      sl: '{kolešček} približuje k miški, {vlečenje s koleščkom} premika površino.'
     },
     task: {
       en: 'Delete the three tiny squares that hold the shapes together.',
@@ -184,8 +184,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'pivot',
     title: { en: 'Chain', sl: 'Veriga' },
     tool: {
-      en: 'In 3D the wheel zooms towards the pivot. A wheel click on a face puts the pivot there, and dragging with the wheel pressed moves it. <Settings>, <Other Settings> can always keep it in the centroid of the net.',
-      sl: 'V 3D kolesce približuje k obračališču. Klik s koleščkom na ploskev ga postavi vanjo, vlečenje s pritisnjenim koleščkom pa ga premakne. <Settings>, <Other Settings>: lahko je tudi vedno v težišču mreže.'
+      en: 'In 3D {wheel} zooms towards the pivot. {wheel click} on a face puts the pivot there, {wheel drag} moves it. <Settings>, <Other Settings> can always keep it in the centroid of the net.',
+      sl: 'V 3D {kolešček} približuje k obračališču. {klik s koleščkom} na ploskev ga postavi vanjo, {vlečenje s koleščkom} ga premakne. <Settings>, <Other Settings>: lahko je tudi vedno v težišču mreže.'
     },
     task: {
       en: 'Delete the tiny square faces where the rings meet.',
@@ -339,8 +339,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'icosahedron',
     title: { en: 'Icosahedron', sl: 'Ikozaeder' },
     tool: {
-      en: '{magnetEqualTool} turns all marked hinges by one angle. {Ctrl} + click marks all of a kind, {Enter} twice ends the marking, then come two edges that have to meet.',
-      sl: '{magnetEqualTool} vse označene pregibe zavrti za enak kot. {Ctrl} + klik označi vse iste vrste, dvakratni {Enter} konča označevanje, nato izbereš robova, ki se morata stakniti.'
+      en: '{magnetEqualTool} turns all marked hinges by one angle. {Ctrl} + {click} marks all of a kind, {Enter} twice ends the marking, then come two edges that have to meet.',
+      sl: '{magnetEqualTool} vse označene pregibe zavrti za enak kot. {Ctrl} + {klik} označi vse iste vrste, dvakratni {Enter} konča označevanje, nato izbereš robova, ki se morata stakniti.'
     },
     task: {
       en: 'Build an icosahedron.',
