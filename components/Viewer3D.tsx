@@ -49,6 +49,8 @@ interface Viewer3DProps {
   magnetOptions: MagnetEdge[] | null;
   /** All hinges, while they are shown. */
   hingeEdges: MagnetEdge[] | null;
+  /** Hinges in rings of faces, while they are shown or folded. */
+  blinkingEdges: { edges: MagnetEdge[]; color: string } | null;
   onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
   /** The edge picked first with a link tool, in this view or in 2D. */
   linkSource?: { faceId: string; edgeIndex: number } | null;
@@ -749,7 +751,7 @@ function getSurfaceCentroid(items: ReturnType<typeof compute3DLayout>['items']):
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection, measureKind, measurePicks, onMeasurePick,
-  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, magnetOptions, hingeEdges, linkSource, onPickLinkEdge, onCutHinge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
+  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, magnetOptions, hingeEdges, blinkingEdges, linkSource, onPickLinkEdge, onCutHinge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
@@ -1087,7 +1089,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
      return edges;
   }, [net, layout]);
 
-  const [optionSegments, hingeSegments] = useMemo(() => [magnetOptions, hingeEdges].map(edges => edges?.flatMap(({ faceId, edgeIndex }): Segment[] => {
+  const [optionSegments, hingeSegments, blinkingSegments] = useMemo(() => [magnetOptions, hingeEdges, blinkingEdges?.edges].map(edges => edges?.flatMap(({ faceId, edgeIndex }): Segment[] => {
     const matrix = layout.matrices[faceId];
     const vertices = net.faces[faceId]?.def.vertices;
     if (!matrix || !vertices) return [];
@@ -1096,7 +1098,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     if (conn && conn.faceAId !== faceId) return [];
     const [p, q] = [vertices[edgeIndex], vertices[(edgeIndex + 1) % vertices.length]];
     return [[applyMatrix4({ ...p, z: 0 }, matrix), applyMatrix4({ ...q, z: 0 }, matrix)]];
-  })), [hingeEdges, layout, magnetOptions, net]);
+  })), [blinkingEdges, hingeEdges, layout, magnetOptions, net]);
 
   const magnetMarks = useMemo(() => {
     const marks = new Map<string, string>();
@@ -1322,7 +1324,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
               );
             })}
             {!!optionSegments?.length && <EdgeMarks edges={optionSegments} color="#ffffff" thickness={EDGE_OPTION_THICKNESS} />}
-            {!!hingeSegments?.length && <EdgeMarks edges={hingeSegments} color={HINGE_COLOR} blinks />}
+            {!!hingeSegments?.length && <EdgeMarks edges={hingeSegments} color={HINGE_COLOR} />}
+            {!!blinkingSegments?.length && <EdgeMarks edges={blinkingSegments} color={blinkingEdges!.color} blinks />}
             <ScreenSized>
             {picksMagnetVertices && magnetVertexEntries.map(vertex => (
               <VertexMesh

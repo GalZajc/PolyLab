@@ -38,11 +38,11 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 - `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click the middle of a face of another net in 2D to show that net and pick its edge in 3D.
 - `Alt+L`: show every group of linked nets in its own color.
 - `Alt+B`: show all polygons with the same number of sides in one color, regular or not. Like `Alt+L` it changes no real colors; the same keys end it.
-- `Alt+H`: make all hinges blink in 2D and 3D, also while other tools are used; the same keys end it. Its button is in the menu under `+`.
+- `Alt+H`: mark all hinges in 2D and 3D, also while other tools are used; the same keys end it. Hinges in rings of faces without a cut, which cannot turn alone, blink. Its button is in the menu under `+`.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
 - `B`: bucket fill the clicked face and all congruent ones. `Shift+B`: only the clicked face.
-- `X`: scissors. A click cuts a hinge, in 2D or 3D. The button is in the menu under `+`.
+- `C`: scissors. A click cuts a hinge, in 2D or 3D. The button is in the menu under `+`.
 - `D`, `A`, `Shift+A`, `Ctrl+A`: measure distances and angles, see below. Their buttons are in the menu under `+`.
 - `Ctrl+L`: lasso selection.
 - `M`: regular magnet. It keeps the folds that are already made: it turns a single hinge if that is enough, and flat hinges before folded ones.
@@ -70,9 +70,11 @@ Files can also be dropped anywhere on the window.
 
 When gluing makes a net touch itself along more edges, PolyLab asks which of them are cut. A click changes an edge between a cut (dashed) and a hinge (blue), `Enter` confirms and `Esc` cancels. Cuts stay dashed in 2D and in print.
 
-If nothing is cut, the hinges form a ring around a point. Only fold angles that do not tear the net are accepted then, such as the same angle on two hinges in one line. Edges that are apart in 3D cannot both be hinges.
+If nothing is cut, the hinges form a ring around a point and can only fold together. Edges that are apart in 3D cannot both be hinges.
 
-The method is in `utils/cuts.ts`, with its parameters at the top.
+A click on such a hinge starts folding the ring. All hinges that are entangled with it blink red. The chosen ones are steady red, and the panel takes their angles and says how many are still to be chosen; the others follow. One point with `n` hinges needs `n − 3` angles, a mesh of triangles without holes as many as it has vertices on its border, minus 3. `←` and `→` show other shapes with the same angles, `Enter` folds and `Esc` cancels. Folding with fewer angles is possible after a warning: the remaining hinges then turn as little as possible. In large, strongly crumpled meshes PolyLab may not find a shape although it exists. Magnets do not fold rings.
+
+Cuts are found in `utils/cuts.ts` and rings are folded in `utils/ringFold.ts`, with their parameters at the top.
 
 ## Magnet for Equal Hinge Angles
 

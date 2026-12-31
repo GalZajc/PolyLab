@@ -44,6 +44,8 @@ interface Canvas2DProps {
   magnetOptions: MagnetEdge[] | null;
   /** All hinges, while they are shown. */
   hingeEdges: MagnetEdge[] | null;
+  /** Hinges in rings of faces, while they are shown or folded. */
+  blinkingEdges: { edges: MagnetEdge[]; color: string } | null;
   /** While it is being chosen which edges are cut, clicks do nothing else. */
   cutQuestion: CutQuestion | null;
   onChangeCut: (index: number) => void;
@@ -163,7 +165,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
-  picksMagnetVertices = false, magnetOptions, hingeEdges, cutQuestion, onChangeCut, onCutHinge, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
+  picksMagnetVertices = false, magnetOptions, hingeEdges, blinkingEdges, cutQuestion, onChangeCut, onCutHinge, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeWidth, edgeMarkWidth, vertexMarkRadius
 }) => {
@@ -833,6 +835,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     getEdgesPath(cutQuestion?.pairs.filter((_, index) => !!cutQuestion.joints[index] === isHinge).map(({ a }) => a) ?? null)
   )), [cutQuestion, net]);
   const hingesPath = useMemo(() => getEdgesPath(hingeEdges), [hingeEdges, net]);
+  const blinkingPath = useMemo(() => getEdgesPath(blinkingEdges?.edges ?? null), [blinkingEdges, net]);
 
   const measureLines = useMemo(
     () => (isMeasuring ? getSettledLines(net, measureKind, measurePicks, faceId => placeInNet(net.faces[faceId])) : null),
@@ -930,7 +933,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
             );
           })}
 
-          {hingesPath && <path d={hingesPath} fill="none" stroke={HINGE_COLOR} strokeWidth={edgeMarkWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="measure-blink pointer-events-none" />}
+          {hingesPath && <path d={hingesPath} fill="none" stroke={HINGE_COLOR} strokeWidth={edgeMarkWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="pointer-events-none" />}
+          {blinkingPath && <path d={blinkingPath} fill="none" stroke={blinkingEdges!.color} strokeWidth={edgeMarkWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="measure-blink pointer-events-none" />}
 
           {picksVertices && (Object.values(net.faces) as PlacedFace[]).map(face => (
             <g key={`vertices-${face.id}`} transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}>

@@ -73,7 +73,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   bucketFaceTool: { key: 'b', shift: true },
   lassoTool: { key: 'l', ctrlOrMeta: true },
   reflectTool: { key: 'r', ctrlOrMeta: true },
-  scissorsTool: { key: 'x' },
+  scissorsTool: { key: 'c' },
   distanceTool: { key: 'd' },
   edgeAngleTool: { key: 'a' },
   vertexAngleTool: { key: 'a', shift: true },

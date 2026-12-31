@@ -92,18 +92,25 @@ export function toggleCut(question: CutQuestion, index: number): CutQuestion {
   return withJoints({ ...question, joints });
 }
 
-let closedHingesOf: { connections: Connection[]; ids: Set<string> } | null = null;
+let ringsOf: { connections: Connection[]; rings: Map<string, string[]> } | null = null;
 
-/** Hinges in a ring of faces, such as those around a point where nothing is cut. They cannot turn one by one. */
-export function getClosedHinges(net: PolyNet): Set<string> {
-  if (closedHingesOf?.connections === net.connections) return closedHingesOf.ids;
-  // A hinge is not in a ring exactly when no path leads around it (Tarjan's bridges, without recursion).
+/**
+ * Hinges in rings of faces, such as those around a point where nothing is cut. They cannot turn one by one.
+ * Every such hinge is given with all hinges whose rings are entangled with its own.
+ */
+export function getRings(net: PolyNet): Map<string, string[]> {
+  if (ringsOf?.connections === net.connections) return ringsOf.rings;
+  // The parts of the net that hang together at more than one face (Tarjan's biconnected components, without recursion).
   const byFace = new Map<string, Connection[]>(Object.keys(net.faces).map(id => [id, []]));
-  const connections = net.connections.filter(conn => byFace.has(conn.faceAId) && byFace.has(conn.faceBId));
-  connections.forEach(conn => { byFace.get(conn.faceAId)!.push(conn); byFace.get(conn.faceBId)!.push(conn); });
-  const ids = new Set(connections.map(({ id }) => id));
+  net.connections.forEach(conn => {
+    if (!byFace.has(conn.faceAId) || !byFace.has(conn.faceBId)) return;
+    byFace.get(conn.faceAId)!.push(conn);
+    byFace.get(conn.faceBId)!.push(conn);
+  });
+  const rings = new Map<string, string[]>();
   const order = new Map<string, number>();
   const low = new Map<string, number>();
+  const open: string[] = [];
   byFace.forEach((_, root) => {
     if (order.has(root)) return;
     const stack: { face: string; from: Connection | null; next: number }[] = [{ face: root, from: null, next: 0 }];
@@ -116,12 +123,14 @@ export function getClosedHinges(net: PolyNet): Set<string> {
       if (conn) {
         if (conn === top.from) continue;
         const face = conn.faceAId === top.face ? conn.faceBId : conn.faceAId;
-        if (order.has(face)) {
-          low.set(top.face, Math.min(low.get(top.face)!, order.get(face)!));
-        } else {
+        if (!order.has(face)) {
+          open.push(conn.id);
           order.set(face, order.size);
           low.set(face, order.get(face)!);
           stack.push({ face, from: conn, next: 0 });
+        } else if (order.get(face)! < order.get(top.face)!) {
+          open.push(conn.id);
+          low.set(top.face, Math.min(low.get(top.face)!, order.get(face)!));
         }
         continue;
       }
@@ -129,20 +138,22 @@ export function getClosedHinges(net: PolyNet): Set<string> {
       const parent = stack[stack.length - 1];
       if (!parent) continue;
       low.set(parent.face, Math.min(low.get(parent.face)!, low.get(top.face)!));
-      if (low.get(top.face)! > order.get(parent.face)!) ids.delete(top.from!.id);
+      if (low.get(top.face)! < order.get(parent.face)!) continue;
+      const part = open.splice(open.lastIndexOf(top.from!.id));
+      if (part.length > 1) part.forEach(id => rings.set(id, part));
     }
   });
-  closedHingesOf = { connections: net.connections, ids };
-  return ids;
+  ringsOf = { connections: net.connections, rings };
+  return rings;
 }
 
 /** Whether the fold angles would tear the net at a ring of faces. */
 export function isTorn(net: PolyNet): boolean {
-  const ids = getClosedHinges(net);
-  if (ids.size === 0) return false;
+  const rings = getRings(net);
+  if (rings.size === 0) return false;
   const layouts: Record<string, Mat4>[] = [];
   return net.connections.some(conn => {
-    if (!ids.has(conn.id)) return false;
+    if (!rings.has(conn.id)) return false;
     let matrices = layouts.find(layout => layout[conn.faceAId]);
     if (!matrices) layouts.push(matrices = compute3DLayout(net, conn.faceAId).matrices);
     const angle = getClosingAngle(net, matrices, { a: { faceId: conn.faceAId, edgeIndex: conn.edgeAIndex }, b: { faceId: conn.faceBId, edgeIndex: conn.edgeBIndex } });

@@ -13,6 +13,7 @@ import { ExportMeshModal, MeshExportOptions } from './components/ExportMeshModal
 import { ImportMeshModal } from './components/ImportMeshModal';
 import { UnfoldDialog } from './components/UnfoldDialog';
 import { MessageDialog } from './components/MessageDialog';
+import { RingFoldPanel } from './components/RingFoldPanel';
 import { 
   vecAdd, getConnectedComponent, getPlanarComponent, getAllComponents, getConnectionForFaceEdge, getAlignTransform, mirrorLinkedNets, 
   compute3DLayout, parseCustomShape, solveMagnetFold, solveMagnetFoldByHingesAndVertices, solveMagnetFoldByHingesAndEdges, edgesHaveMatchingLength, areFaceDefinitionsEquivalent,
@@ -30,9 +31,10 @@ import { buildMeshExportData } from './utils/meshExport';
 import { createExactNetInput } from './utils/exactNet';
 import { isMeshFile } from './utils/meshFiles';
 import { createSourceFromNet, getBounds, moveFaces, NetSource } from './utils/meshToNet';
-import { distinctColors } from './utils/colors';
+import { distinctColors, HINGE_COLOR } from './utils/colors';
 import { getEdgesAtOneVertex, getEdgesToMeet, getHingeEdges } from './utils/magnetOptions';
-import { askForCuts, CutQuestion, isTorn, toggleCut } from './utils/cuts';
+import { askForCuts, CutQuestion, getRings, isTorn, toggleCut } from './utils/cuts';
+import { getRingFold, RingFold } from './utils/ringFold';
 import { loadTutorialState } from './utils/tutorialState';
 import { Cuboid, Calculator } from 'lucide-react';
 
@@ -66,6 +68,20 @@ interface MagnetSolveRequest {
   targetEdges?: [MagnetEdge, MagnetEdge];
 }
 
+/** Angles given for hinges in rings of faces, in degrees. They belong to one state of the net. */
+interface RingDraft {
+  net: PolyNet;
+  angles: Map<string, { angle: number; exact: string | null }>;
+}
+
+interface RingResult {
+  fold: RingFold;
+  shapes: number[][]; // angles of all its hinges; none if nothing fits the given ones
+  index: number;
+  shown?: number[]; // stays while nothing fits
+  isPicked: boolean; // another shape than the nearest one was asked for
+}
+
 interface LastMagnetAction {
   baseNet: PolyNet;
   primaryUpdates: { connId: string; delta: number }[];
@@ -95,6 +111,8 @@ const TWO_PI = Math.PI * 2;
 const REGULAR_POLYGON_EPSILON = 1e-3;
 const IMPORT_GAP = 120; // between the existing nets and imported ones
 const SETTINGS_STORAGE_KEY = 'polylab-settings-v1';
+const RING_SHAPES_DELAY = 300; // ms after the last change of an angle, before all other shapes are looked for
+const CHOSEN_HINGE_COLOR = '#dc2626';
 const MIN_PANE = 0.1; // least part of the window for 2D and for 3D
 
 const mod = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
@@ -210,14 +228,20 @@ const getAngleExpression = (conn?: Connection) =>
     : String(conn?.foldAngle ?? 0);
 
 // Raised when a default shortcut changes, so that settings stored with the old default get the new one.
-const SETTINGS_VERSION = 2;
-const OLD_LINK_NETS_SHORTCUT = shortcutToId({ key: 'l', ctrlOrMeta: true, shift: true });
+const SETTINGS_VERSION = 3;
+const OLD_SHORTCUTS: { version: number; action: ShortcutAction; id: string }[] = [
+  { version: 2, action: 'linkNetsTool', id: shortcutToId({ key: 'l', ctrlOrMeta: true, shift: true }) },
+  { version: 3, action: 'scissorsTool', id: shortcutToId({ key: 'x' }) }
+];
 
 const updateStoredShortcuts = (shortcuts: Record<ShortcutAction, ShortcutDefinition>, version: number = 1) => {
-  const newId = shortcutToId(DEFAULT_SHORTCUTS.linkNetsTool);
-  const isTaken = Object.values(shortcuts).some(shortcut => shortcutToId(shortcut) === newId);
-  if (version >= SETTINGS_VERSION || isTaken || shortcutToId(shortcuts.linkNetsTool) !== OLD_LINK_NETS_SHORTCUT) return shortcuts;
-  return { ...shortcuts, linkNetsTool: DEFAULT_SHORTCUTS.linkNetsTool };
+  const updated = { ...shortcuts };
+  OLD_SHORTCUTS.forEach(({ version: changedIn, action, id }) => {
+    const newId = shortcutToId(DEFAULT_SHORTCUTS[action]);
+    const isTaken = Object.values(updated).some(shortcut => shortcutToId(shortcut) === newId);
+    if (version < changedIn && !isTaken && shortcutToId(updated[action]) === id) updated[action] = DEFAULT_SHORTCUTS[action];
+  });
+  return updated;
 };
 
 const sanitizeShortcuts = (value: unknown): Record<ShortcutAction, ShortcutDefinition> => {
@@ -343,6 +367,10 @@ const App: React.FC = () => {
   const [colorView, setColorView] = useState<'nets' | 'sides' | null>(null); // colors shown instead of the real ones
   const [showsHinges, setShowsHinges] = useState(false); // all hinges blink, whatever tool is used
   const [askedCuts, setAskedCuts] = useState<CutQuestion | null>(null);
+  // Hinges in rings of faces fold together: the angles of the selected ones are given, the others follow.
+  const [ringDraft, setRingDraft] = useState<RingDraft>({ net, angles: new Map() });
+  const [ringResult, setRingResult] = useState<RingResult | null>(null);
+  const [asksToFoldRing, setAsksToFoldRing] = useState(false); // although some angles are still free
   const cutQuestion = askedCuts?.net === net ? askedCuts : null; // anything else that changes the net ends the question
   const showNetGroups = colorView === 'nets';
   const groupColorIndexRef = useRef(new Map<string, number>());
@@ -523,7 +551,20 @@ const App: React.FC = () => {
   const handleSelectConnection = (id: string | null, multi: boolean) => {
      setLastMagnetAction(null);
      let newSet: Set<string>;
-     if (id === null) { 
+     const fold = id !== null && activeTool === 'select' ? getRingFold(net, id) : null;
+     if (fold) {
+        // Without Ctrl too, because several of them are needed.
+        const isGoingOn = selectedConnIds.size > 0 && [...selectedConnIds].every(other => fold.hinges.includes(other));
+        const chosen = isGoingOn ? [...selectedConnIds] : [];
+        if (!chosen.includes(id!) && !fold.getChoices(chosen).isOpen(id!)) {
+          setMessage(fold.getChoices([]).isOpen(id!)
+            ? t('This angle already follows from the chosen ones. Remove one of them to choose it.')
+            : t('This hinge cannot turn, because the faces around it hold it in place. Cut a hinge with the scissors ({shortcut}).', { shortcut: formatShortcut(shortcuts.scissorsTool) }));
+          return;
+        }
+        newSet = new Set(chosen.includes(id!) ? chosen.filter(other => other !== id) : [...chosen, id!]);
+        setRingDraft(prev => ({ net, angles: new Map(isGoingOn && prev.net === net ? [...prev.angles].filter(([other]) => other !== id) : []) }));
+     } else if (id === null) { 
         if (!multi) newSet = new Set(); 
         else newSet = new Set(selectedConnIds);
      } else {
@@ -532,7 +573,7 @@ const App: React.FC = () => {
      }
      
      // Calculate new face set (if not multi, faces are cleared)
-     const newFaceSet = !multi ? new Set<string>() : selectedFaceIds;
+     const newFaceSet = !multi || fold ? new Set<string>() : selectedFaceIds;
 
      if (id) {
        const connection = net.connections.find(conn => conn.id === id);
@@ -1096,6 +1137,89 @@ const App: React.FC = () => {
   };
 
   const handleFoldCommit = () => pushHistory(net);
+
+  const ringFold = useMemo(() => {
+    if (activeTool !== 'select' || cutQuestion || selectedConnIds.size === 0) return null;
+    const chosen = [...selectedConnIds];
+    const fold = getRingFold(net, chosen[0]);
+    return fold && chosen.every(id => fold.hinges.includes(id)) ? fold : null;
+  }, [activeTool, cutQuestion, net, selectedConnIds]);
+
+  const ringChosen = useMemo(() => (ringFold ? [...selectedConnIds].flatMap(id => {
+    const conn = net.connections.find(other => other.id === id);
+    if (!conn) return [];
+    const given = ringDraft.net === net ? ringDraft.angles.get(id) : undefined;
+    return [{ id, angle: conn.foldAngle || 0, exact: conn.exactAngle?.text ?? null, ...given }];
+  }) : []), [net, ringDraft, ringFold, selectedConnIds]);
+  const ringAnglesLeft = useMemo(() => ringFold?.getChoices(ringChosen.map(({ id }) => id)).left ?? 0, [ringChosen, ringFold]);
+
+  const ringResultRef = useRef<RingResult | null>(null);
+  useEffect(() => {
+    if (!ringFold) {
+      ringResultRef.current = null;
+      setRingResult(null);
+      return;
+    }
+    const angles = new Map(ringChosen.map(({ id, angle }) => [id, angle]));
+    const solve = (findsAll: boolean) => {
+      const last = ringResultRef.current?.fold === ringFold ? ringResultRef.current : null;
+      const shapes = ringFold.solve(angles, findsAll, last?.shown);
+      const getDistance = (shape: number[]) => shape.reduce((sum, angle, k) => sum + (angle - last!.shown![k]) ** 2, 0);
+      // Another shape that was picked stays when its angles change a little.
+      const index = last?.isPicked && last.shown && shapes.length > 0
+        ? shapes.reduce((best, shape, k) => (getDistance(shape) < getDistance(shapes[best]) ? k : best), 0)
+        : 0;
+      ringResultRef.current = { fold: ringFold, shapes, index, shown: shapes[index] ?? last?.shown, isPicked: !!last?.isPicked };
+      setRingResult(ringResultRef.current);
+    };
+    solve(false);
+    const timer = window.setTimeout(() => solve(true), RING_SHAPES_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [ringChosen, ringFold]);
+
+  const showOtherRingShape = (step: 1 | -1) => {
+    const last = ringResultRef.current;
+    if (!last || last.shapes.length < 2) return;
+    const index = (last.index + step + last.shapes.length) % last.shapes.length;
+    ringResultRef.current = { ...last, index, shown: last.shapes[index], isPicked: true };
+    setRingResult(ringResultRef.current);
+  };
+
+  /** The net with the angles chosen so far, shown in 3D until it is confirmed. */
+  const ringPreview = useMemo<PolyNet | null>(() => {
+    if (!ringFold || ringResult?.fold !== ringFold || !ringResult.shown) return null;
+    const { shown } = ringResult;
+    const chosen = new Map(ringChosen.map(hinge => [hinge.id, hinge]));
+    const indexOf = new Map(ringFold.hinges.map((id, index) => [id, index]));
+    return {
+      ...net,
+      connections: net.connections.map(conn => {
+        const index = indexOf.get(conn.id);
+        if (index === undefined) return conn;
+        const exact = chosen.get(conn.id)?.exact;
+        const foldAngle = shown[index];
+        if (!chosen.has(conn.id) && Math.abs(foldAngle - (conn.foldAngle || 0)) < 1e-9) return conn;
+        return { ...conn, foldAngle, exactAngle: exact && chosen.get(conn.id)!.angle === foldAngle ? { value: foldAngle, text: exact } : undefined };
+      })
+    };
+  }, [net, ringChosen, ringFold, ringResult]);
+
+  const confirmRingFold = (isSure: boolean) => {
+    setAsksToFoldRing(false);
+    if (!ringPreview || !ringResult?.shapes.length) return;
+    if (ringAnglesLeft > 0 && !isSure) {
+      setAsksToFoldRing(true);
+      return;
+    }
+    if (refusesFold(ringPreview)) return;
+    setLastMagnetAction(null);
+    pushHistory(ringPreview, selectedFaceIds, new Set());
+  };
+
+  const pointAtHinge = (id: string | null) => {
+    const conn = id && net.connections.find(other => other.id === id);
+    setHoveredEdge(conn ? { faceId: conn.faceAId, edgeIndex: conn.edgeAIndex } : null);
+  };
   
   useEffect(() => {
     if (!isLinking) setLinkSource(null);
@@ -1565,9 +1689,9 @@ const App: React.FC = () => {
       const connectedIds = getConnectedComponent(net, startId);
       const newFaces: Record<string, PlacedFace> = {};
       connectedIds.forEach(id => { if (net.faces[id]) newFaces[id] = net.faces[id]; });
-      const newConns = net.connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
+      const newConns = (ringPreview ?? net).connections.filter(c => connectedIds.has(c.faceAId) && connectedIds.has(c.faceBId));
       return { faces: newFaces, connections: newConns };
-  }, [get3DRootId, net, show3D]);
+  }, [get3DRootId, net, ringPreview, show3D]);
 
   // One color per group of linked nets. A group keeps its color while others are linked or taken apart.
   const groupColors = useMemo(() => {
@@ -1905,6 +2029,18 @@ const App: React.FC = () => {
         handleToggle3D();
         return;
       }
+      if (ringFold && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat) confirmRingFold(false);
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          showOtherRingShape(e.key === 'ArrowRight' ? 1 : -1);
+          return;
+        }
+      }
       if (activeTool === 'magnet' && magnetMode === 'equal' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -1998,6 +2134,10 @@ const App: React.FC = () => {
     magnetRequiresEnter,
     equalAnglePicks,
     showOtherEqualAngleShape,
+    ringAnglesLeft,
+    ringFold,
+    ringPreview,
+    ringResult,
     startRearranging,
     saveNetJson,
     setShowExportMeshModal,
@@ -2065,7 +2205,20 @@ const App: React.FC = () => {
       ...groups.flatMap((group, index) => group.map(edge => ({ ...edge, color: HINGE_GROUP_COLORS[index % HINGE_GROUP_COLORS.length] })))
     ];
   }, [equalAnglePicks, magnetMode, selectedMagnetEdges, selectedMagnetTargetEdges]);
-  const hingeEdges = useMemo(() => (showsHinges ? getHingeEdges(net) : null), [net, showsHinges]);
+  // Hinges that turn alone are steady, those in rings of faces blink. While rings are folded, what follows from the chosen angles blinks.
+  const [hingeEdges, blinkingEdges] = useMemo(() => {
+    const getEdges = (isShown: (id: string) => boolean) => net.connections
+      .filter(({ id }) => isShown(id))
+      .map(({ faceAId, edgeAIndex }): MagnetEdge => ({ faceId: faceAId, edgeIndex: edgeAIndex }));
+    const folded = new Set(ringFold?.hinges);
+    const rings = getRings(net);
+    return [
+      showsHinges ? getEdges(id => (ringFold ? !folded.has(id) : !rings.has(id))) : null,
+      ringFold
+        ? { edges: getEdges(id => folded.has(id) && !selectedConnIds.has(id)), color: CHOSEN_HINGE_COLOR }
+        : showsHinges ? { edges: getEdges(id => rings.has(id)), color: HINGE_COLOR } : null
+    ];
+  }, [net, ringFold, selectedConnIds, showsHinges]);
   const magnetOptions = useMemo(() => {
     if (activeTool === 'scissors') return getHingeEdges(net);
     if (activeTool !== 'magnet' || picksMagnetVertices) return null;
@@ -2154,7 +2307,7 @@ const App: React.FC = () => {
       ? t('Angle: click 3 vertices, the second one is the apex ({n}/3)', { n })
       : t('A fourth vertex gives the angle between the lines 1–2 and 3–4');
   })();
-  const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select') || (selectedFaceIds.size > 0 && activeTool === 'rotate');
+  const showBottomBar = (selectedConnIds.size > 0 && activeTool === 'select' && !ringFold) || (selectedFaceIds.size > 0 && activeTool === 'rotate');
 
   return (
     <div className={`flex h-screen w-screen overflow-clip font-sans ${uiTheme === 'dark' ? 'ui-theme-dark bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'bg-white text-gray-800'}`}>
@@ -2260,6 +2413,22 @@ const App: React.FC = () => {
           />
         )}
 
+        {ringFold && (
+          <RingFoldPanel
+            uiTheme={uiTheme}
+            chosen={ringChosen}
+            left={ringAnglesLeft}
+            hasShape={!ringResult || ringResult.shapes.length > 0}
+            shapeIndex={ringResult?.index ?? 0}
+            shapeCount={ringResult?.shapes.length ?? 0}
+            onOtherShape={showOtherRingShape}
+            onAngleChange={(id, angle, exact) => setRingDraft(prev => ({ net, angles: new Map(prev.net === net ? prev.angles : []).set(id, { angle, exact }) }))}
+            onRemove={id => handleSelectConnection(id, false)}
+            onPoint={pointAtHinge}
+            onConfirm={() => confirmRingFold(false)}
+          />
+        )}
+
         {activeTool === 'measure' && <MeasurePanel uiTheme={uiTheme} net={net} kind={measureKind} picks={measurePicks} />}
 
         <div className="flex-1 flex flex-row relative min-h-0" ref={containerRef}>
@@ -2280,7 +2449,7 @@ const App: React.FC = () => {
               selectedMagnetEdges={activeTool === 'measure' ? measureMarks.edges2D : displayedMagnetEdges}
               selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices2D : displayedMagnetVertices}
               picksMagnetVertices={picksMagnetVertices}
-              magnetOptions={magnetOptions} hingeEdges={hingeEdges}
+              magnetOptions={magnetOptions} hingeEdges={hingeEdges} blinkingEdges={blinkingEdges}
               cutQuestion={cutQuestion} onChangeCut={changeCut} onCutHinge={handleScissors}
               measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pickForMeasuring}
               backgroundClickExitsTool={otherSettings.backgroundClickExitsTool}
@@ -2325,7 +2494,7 @@ const App: React.FC = () => {
                     selectedMagnetEdges={displayedMagnetEdges}
                     selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices3D : displayedMagnetVertices}
                     picksMagnetVertices={picksMagnetVertices}
-                    magnetOptions={magnetOptions} hingeEdges={hingeEdges}
+                    magnetOptions={magnetOptions} hingeEdges={hingeEdges} blinkingEdges={blinkingEdges}
                     onCutHinge={handleScissors}
                     measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pick => pickForMeasuring({ ...pick, isFrom3D: true })}
                     linkSource={linkSource}
@@ -2450,7 +2619,8 @@ const App: React.FC = () => {
            onApply={(val, exact) => { 
              if (selectedConnIds.size === 0) return;
              // Directly push history with new state to avoid race condition with state updates
-             pushHistory(withFoldAngle(val, exact));
+             const folded = withFoldAngle(val, exact);
+             if (!refusesFold(folded)) pushHistory(folded);
            }}
         />
       )}
@@ -2530,6 +2700,14 @@ const App: React.FC = () => {
         </Suspense>
       )}
 
+      {asksToFoldRing && ringFold && (
+        <MessageDialog
+          uiTheme={uiTheme}
+          message={t('The shape is not determined yet, more angles can be chosen: {n}. If you fold it now, the remaining hinges turn as little as possible.', { n: ringAnglesLeft })}
+          onClose={() => setAsksToFoldRing(false)}
+          action={{ label: t('Fold Anyway'), closeLabel: t('Choose More Hinges'), onConfirm: () => confirmRingFold(true) }}
+        />
+      )}
       {message !== null && <MessageDialog uiTheme={uiTheme} message={message} onClose={() => setMessage(null)} />}
     </div>
   );

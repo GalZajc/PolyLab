@@ -213,8 +213,8 @@ const ScissorsIcon: React.FC = () => (
 
 const HingeIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" width={ICON_SIZE} height={ICON_SIZE} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 5H2.5v14H12M12 5h9.5v14H12" />
-    <path d="M12 5v14" strokeWidth="3.5" strokeDasharray="1.5 5" />
+    <path d="M1.75 11.5 6.75 2.75 11.75 11.5h10v10h-20z" />
+    <path d="M1.75 11.5h10v10" strokeWidth="3.75" />
   </svg>
 );
 
