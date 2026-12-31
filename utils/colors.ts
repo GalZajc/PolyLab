@@ -2,6 +2,8 @@ type Lab = [number, number, number];
 
 /** Of the lines that the measuring tools draw. */
 export const MEASURE_COLOR = '#e11dc8';
+/** Of all hinges while they blink. */
+export const HINGE_COLOR = '#e11dc8';
 
 // OKLab, where the distance between two colours follows how different they look.
 function toOklab(rgb: number[]): Lab {

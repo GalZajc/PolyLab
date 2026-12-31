@@ -1,7 +1,7 @@
 // Splits a polyhedron surface into as few flat, non-overlapping nets as it can find.
 //
 // The state is always valid: every net is a tree of faces laid out without overlaps, and it nowhere touches itself, because such a
-// net cannot be cut out. Only faces that are joined around a common corner may meet there, with an open slit between them. A move joins two faces across an
+// net cannot be cut out (unless the problem allows it). Only faces that are joined around a common corner may meet there, with an open slit between them. A move joins two faces across an
 // edge that is currently cut and lays the moved part out at its new place. Faces that are in the way come loose and look
 // for another place. Simulated annealing on an energy that prefers few nets, and small nets that shrink further, decides
 // which moves to keep.
@@ -28,6 +28,8 @@ export interface UnfoldProblem {
   facePartStart: Int32Array;
   /** Joinable edges as faceA, edgeA, faceB, edgeB. */
   edges: Int32Array;
+  /** Lets a net touch itself, but never overlap. */
+  allowsTouching: boolean;
 }
 
 export interface UnfoldSolution {
@@ -242,14 +244,14 @@ export class Unfolder {
     const dy = p[4 * a + 3] - p[4 * b + 3];
     const reach = this.radius[a] + this.radius[b] + TOUCH_TOLERANCE;
     if (dx * dx + dy * dy >= reach * reach) return false;
-    const { edges, problem: { facePartStart } } = this;
+    const { edges, problem: { facePartStart, allowsTouching } } = this;
     const areJoined = (edges[4 * edge] === a && edges[4 * edge + 2] === b) || (edges[4 * edge] === b && edges[4 * edge + 2] === a);
     for (let i = facePartStart[a]; i < facePartStart[a + 1]; i += 1) {
       for (let j = facePartStart[b]; j < facePartStart[b + 1]; j += 1) {
         const gap = Math.max(this.getGap(a, i, b, j), this.getGap(b, j, a, i));
         if (gap > TOUCH_TOLERANCE) continue;
         if (gap < -OVERLAP_TOLERANCE) return true;
-        if (!areJoined && !this.meetAtCorner(a, i, b, j, edge)) return true;
+        if (!areJoined && !allowsTouching && !this.meetAtCorner(a, i, b, j, edge)) return true;
       }
     }
     return false;

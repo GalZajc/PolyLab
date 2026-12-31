@@ -76,7 +76,7 @@ function getOutlines(mesh: PreparedMesh): Point2D[][] {
   return mesh.polygons.map((polygon, face) => flatten(polygon, mesh.points, mesh.normals[face].clone().negate()));
 }
 
-export function createUnfoldProblem(source: NetSource): UnfoldProblem {
+export function createUnfoldProblem(source: NetSource, allowsTouching = false): UnfoldProblem {
   const corners: number[] = [];
   const faceStart = [0];
   const partCorners: number[] = [];
@@ -105,7 +105,8 @@ export function createUnfoldProblem(source: NetSource): UnfoldProblem {
     partCorners: Int32Array.from(partCorners),
     partStart: Int32Array.from(partStart),
     facePartStart: Int32Array.from(facePartStart),
-    edges: Int32Array.from(source.joins.flatMap(join => [join.faceA, join.edgeA, join.faceB, join.edgeB]))
+    edges: Int32Array.from(source.joins.flatMap(join => [join.faceA, join.edgeA, join.faceB, join.edgeB])),
+    allowsTouching
   };
 }
 

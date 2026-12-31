@@ -32,6 +32,7 @@ export type ShortcutAction =
   | 'faceAngleTool'
   | 'netGroupsView'
   | 'sideCountView'
+  | 'hingeView'
   | 'toggle3D'
   | 'fullScreen';
 
@@ -77,6 +78,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   faceAngleTool: { key: 'a', ctrlOrMeta: true },
   netGroupsView: { key: 'l', alt: true },
   sideCountView: { key: 'b', alt: true },
+  hingeView: { key: 'h', alt: true },
   toggle3D: { key: 'Enter', shift: true },
   fullScreen: { key: 'F11' }
 };
@@ -113,6 +115,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, TextKey> = {
   faceAngleTool: 'Measure Angle: 2 Faces',
   netGroupsView: 'Color Linked Nets',
   sideCountView: 'Color by Number of Sides',
+  hingeView: 'Show All Hinges',
   toggle3D: 'Toggle 3D View',
   fullScreen: 'Full Screen Without The Title Bar'
 };

@@ -51,6 +51,8 @@ interface ToolbarProps {
   onSelectMagnetMode: (mode: MagnetMode) => void;
   measureKind: MeasureKind;
   onSelectMeasureKind: (kind: MeasureKind) => void;
+  showsHinges: boolean;
+  onToggleHinges: () => void;
   onEscapeAction: () => void;
 
   onImportShape: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -202,6 +204,13 @@ const MeasureIcon: React.FC<{ kind: MeasureKind }> = ({ kind }) => (
   </svg>
 );
 
+const HingeIcon: React.FC = () => (
+  <svg viewBox="0 0 24 24" width={ICON_SIZE} height={ICON_SIZE} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 5H2.5v14H12M12 5h9.5v14H12" />
+    <path d="M12 5v14" strokeWidth="3.5" strokeDasharray="1.5 5" />
+  </svg>
+);
+
 type AngleKind = Exclude<MeasureKind, 'distance'>;
 const ANGLE_TOOLS: { kind: AngleKind; title: TextKey; label: TextKey; shortcutAction: ShortcutAction }[] = [
   { kind: 'edgeAngle', title: 'Measure Angle: 2 Edges', label: '2 Edges', shortcutAction: 'edgeAngleTool' },
@@ -249,6 +258,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onSelectMagnetMode,
   measureKind,
   onSelectMeasureKind,
+  showsHinges,
+  onToggleHinges,
   onEscapeAction,
   onImportShape,
   onPrint,
@@ -592,7 +603,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         {/* Tools that are used less often. A new one goes into this menu. */}
         <div className="relative">
-          <ToolButton title={t('More Tools')} active={activeTool === 'measure'} hidesTooltip={showMoreTools} onClick={() => {
+          <ToolButton title={t('More Tools')} active={activeTool === 'measure' || showsHinges} hidesTooltip={showMoreTools} onClick={() => {
             const shouldOpen = !showMoreTools;
             closeMenus();
             setShowMoreTools(shouldOpen);
@@ -650,6 +661,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </MenuPanel>
                 )}
               </div>
+              <ToolButton
+                title={withShortcut('Show All Hinges', 'hingeView')}
+                active={showsHinges}
+                hidesTooltip={showAngleMenu}
+                onClick={() => { closeMenus(); onToggleHinges(); }}
+                icon={<HingeIcon />}
+              />
             </MenuPanel>
           )}
         </div>

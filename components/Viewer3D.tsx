@@ -3,11 +3,11 @@ import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, us
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Line, TrackballControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { PolyNet, PlacedFace, MarkedVertex, MarkedEdge, MeasureKind, MeasurePick, ToolName } from '../types';
+import { PolyNet, PlacedFace, MagnetEdge, MarkedVertex, MarkedEdge, MeasureKind, MeasurePick, ToolName } from '../types';
 import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGuidePreview3D } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 import { getMeasureLines, picksVertices as measuresVertices, placeInBody, Segment } from '../utils/measure';
-import { MEASURE_COLOR } from '../utils/colors';
+import { HINGE_COLOR, MEASURE_COLOR } from '../utils/colors';
 import { getPaintOrder, MAX_FACES_IN_MOTION } from '../utils/paintOrder';
 
 // Fix for missing Intrinsic elements in JSX (Three.js + HTML)
@@ -45,6 +45,10 @@ interface Viewer3DProps {
   selectedMagnetVertices?: MarkedVertex[];
   /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
   picksMagnetVertices?: boolean;
+  /** Edges that the magnet can use for its next pick, in any body. */
+  magnetOptions: MagnetEdge[] | null;
+  /** All hinges, while they are shown. */
+  hingeEdges: MagnetEdge[] | null;
   onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
   /** The edge picked first with a link tool, in this view or in 2D. */
   linkSource?: { faceId: string; edgeIndex: number } | null;
@@ -90,6 +94,7 @@ const START_DISTANCE = 500; // of the camera. From here the marks are as large a
 const NEAR = 1; // everything closer to the camera is not drawn; less when the pivot is close
 const VERTEX_PICK_RADIUS = 5;
 const CANDIDATE_PICK_RADIUS = 3.2;
+const EDGE_OPTION_THICKNESS = 0.57; // of the edges that a magnet can use, relative to marked ones
 const CANDIDATE_SIZE = 0.64; // of the magnet's points, relative to marked vertices
 const HOVERED_CANDIDATE_SIZE = 0.96;
 const PLAIN_LINE_WIDTH = 1; // px, the only one that the graphics card draws by itself and so the fastest
@@ -302,6 +307,60 @@ const EdgeMark: React.FC<{ curve: THREE.LineCurve3; color: string; thickness?: n
   );
 };
 
+// The same shape as EdgeMark, drawn by the graphics card for any number of edges at once.
+const EDGE_MARKS_VERTEX = `
+  attribute vec3 from;
+  attribute vec3 to;
+  uniform float radius;
+  void main() {
+    vec3 a = (modelViewMatrix * vec4(from, 1.0)).xyz;
+    vec3 b = (modelViewMatrix * vec4(to, 1.0)).xyz;
+    vec3 along = normalize(b - a);
+    vec3 side = normalize(cross(along, abs(along.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 place = position.y < 0.0 ? a : b;
+    place += (side * position.x + cross(side, along) * position.z) * radius * max(-place.z, 0.0);
+    gl_Position = projectionMatrix * vec4(place, 1.0);
+  }
+`;
+const EDGE_MARKS_FRAGMENT = `
+  uniform vec3 color;
+  uniform float opacity;
+  void main() {
+    gl_FragColor = vec4(color, opacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+const EdgeMarks: React.FC<{ edges: Segment[]; color: string; thickness?: number; blinks?: boolean }> = ({ edges, color, thickness = 1, blinks = false }) => {
+  const { edgeRadius, throughFaces } = useContext(MarkStyleContext);
+  const geometry = useMemo(() => {
+    const cylinder = new THREE.CylinderGeometry(1, 1, 1, MARK_SIDES, 1, true);
+    const instanced = new THREE.InstancedBufferGeometry();
+    instanced.setIndex(cylinder.index);
+    instanced.setAttribute('position', cylinder.attributes.position);
+    const place = (end: 0 | 1) => new THREE.InstancedBufferAttribute(Float32Array.from(edges.flatMap(edge => [edge[end].x, edge[end].y, edge[end].z])), 3);
+    instanced.setAttribute('from', place(0));
+    instanced.setAttribute('to', place(1));
+    instanced.instanceCount = edges.length;
+    return instanced;
+  }, [edges]);
+  const material = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: 1 }, radius: { value: edgeRadius * thickness / START_DISTANCE } },
+    vertexShader: EDGE_MARKS_VERTEX,
+    fragmentShader: EDGE_MARKS_FRAGMENT,
+    side: THREE.DoubleSide,
+    transparent: blinks || throughFaces,
+    depthTest: !throughFaces,
+    depthWrite: !throughFaces
+  }), [blinks, color, edgeRadius, thickness, throughFaces]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
+  useFrame(({ clock }) => { if (blinks) material.uniforms.opacity.value = getBlinkOpacity(clock.elapsedTime); });
+  return <mesh geometry={geometry} material={material} renderOrder={blinks ? 4 : 3} raycast={() => null} frustumCulled={false} />;
+};
+
+const getBlinkOpacity = (time: number) => 0.55 + 0.45 * Math.cos(time * 2 * Math.PI / BLINK_TIME);
+
 /** Cones keep their size on the screen, but the two of a short distance do not overlap. */
 const getConeScale = (screenScale: number, length: number) => Math.min(screenScale, 0.45 * length / CONE_LENGTH);
 
@@ -309,7 +368,7 @@ const getConeScale = (screenScale: number, length: number) => Math.min(screenSca
 const MeasureMaterial: React.FC<{ blinks?: boolean; color?: string }> = ({ blinks = false, color = MEASURE_COLOR }) => {
   const ref = useRef<THREE.MeshBasicMaterial>(null);
   useFrame(({ clock }) => {
-    if (ref.current) ref.current.opacity = blinks ? 0.55 + 0.45 * Math.cos(clock.elapsedTime * 2 * Math.PI / BLINK_TIME) : 1;
+    if (ref.current) ref.current.opacity = blinks ? getBlinkOpacity(clock.elapsedTime) : 1;
   });
   return <meshBasicMaterial ref={ref} color={color} transparent depthTest={false} depthWrite={false} />;
 };
@@ -688,7 +747,7 @@ function getSurfaceCentroid(items: ReturnType<typeof compute3DLayout>['items']):
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection, measureKind, measurePicks, onMeasurePick,
-  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
+  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, magnetOptions, hingeEdges, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
@@ -1026,6 +1085,17 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
      return edges;
   }, [net, layout]);
 
+  const [optionSegments, hingeSegments] = useMemo(() => [magnetOptions, hingeEdges].map(edges => edges?.flatMap(({ faceId, edgeIndex }): Segment[] => {
+    const matrix = layout.matrices[faceId];
+    const vertices = net.faces[faceId]?.def.vertices;
+    if (!matrix || !vertices) return [];
+    // In 3D the two sides of a hinge are one edge.
+    const conn = getConnectionForFaceEdge(net, faceId, edgeIndex);
+    if (conn && conn.faceAId !== faceId) return [];
+    const [p, q] = [vertices[edgeIndex], vertices[(edgeIndex + 1) % vertices.length]];
+    return [[applyMatrix4({ ...p, z: 0 }, matrix), applyMatrix4({ ...q, z: 0 }, matrix)]];
+  })), [hingeEdges, layout, magnetOptions, net]);
+
   const magnetMarks = useMemo(() => {
     const marks = new Map<string, string>();
     selectedMagnetEdges?.forEach(({ faceId, edgeIndex, color = '#0ea5e9' }) => {
@@ -1246,6 +1316,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
               />
               );
             })}
+            {!!optionSegments?.length && <EdgeMarks edges={optionSegments} color="#ffffff" thickness={EDGE_OPTION_THICKNESS} />}
+            {!!hingeSegments?.length && <EdgeMarks edges={hingeSegments} color={HINGE_COLOR} blinks />}
             <ScreenSized>
             {picksMagnetVertices && magnetVertexEntries.map(vertex => (
               <VertexMesh

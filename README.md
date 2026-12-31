@@ -34,10 +34,11 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 
 - `Esc`: return to normal selection / cancel current tool.
 - `R`: rotate selected face component.
-- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well. If the second edge does not fit, the first one stays picked.
+- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well. If the second edge does not fit, the first one stays picked. Nets that would touch or overlap themselves are refused, and new shapes do not snap to such places, unless a setting allows them. With the setting on, a new shape that would touch the net along more edges is laid there without a hinge, and only the hinges added with `L` or `Shift+L` exist.
 - `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click the middle of a face of another net in 2D to show that net and pick its edge in 3D.
 - `Alt+L`: show every group of linked nets in its own color.
 - `Alt+B`: show all polygons with the same number of sides in one color, regular or not. Like `Alt+L` it changes no real colors; the same keys end it.
+- `Alt+H`: make all hinges blink in 2D and 3D, also while other tools are used; the same keys end it. Its button is in the menu under `+`.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
 - `B`: bucket fill the clicked face and all congruent ones. `Shift+B`: only the clicked face.
@@ -48,6 +49,7 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 - `Ctrl+M`: magnet by two hinges and two target edges.
 - With either of them, press `Enter` after the first hinge to turn only that one. All other folds stay as they are.
 - `Ctrl+Shift+M`: magnet for hinges with equal angles, see below.
+- All magnets show the edges or vertices that can be picked next in white.
 - Double left click by default: reverse the last magnet fold.
 
 All shortcuts are remappable in the Settings menu.
@@ -101,7 +103,7 @@ The calculation is in `mathematica/ExactNet.wl`, with its parameters at the top.
 
 ## Importing And Rearranging Nets
 
-Both dialogs search on several processor cores and show the best result so far, which can be used at any time. The slider chooses between the fewest nets and up to 12 more that are arranged to get as large as possible on an A4 page.
+Both dialogs search on several processor cores and show the best result so far, which can be used at any time. The slider chooses between the fewest nets and up to 12 more that are arranged to get as large as possible on an A4 page. Nets never overlap themselves. They do not touch themselves either, unless the switch below the slider allows it.
 
 ## Print / Export
 
@@ -130,6 +132,7 @@ Current settings include:
 - Remappable keyboard and mouse shortcuts.
 - Light/dark/custom appearance for menus, 2D canvas, 3D background, and print paper preview. All menus, warnings, the color menu and (on Windows 11) the title bar follow a custom color; `utils/uiColors.ts` derives their shades and readable texts from it.
 - Magnet preview guides toggle.
+- Option to glue nets even where they touch or overlap themselves.
 - Optional background-click tool exit behavior.
 - Option to hide the regular `3/4/5/6` polygon quick buttons.
 - Option to hide the button for the 3D view, which `Shift+Enter` shows and hides as well.

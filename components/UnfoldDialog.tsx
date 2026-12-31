@@ -20,10 +20,12 @@ interface UnfoldDialogProps {
   readyNet?: PolyNet | null;
   onClose: () => void;
   onUse: (net: PolyNet) => void;
+  allowsTouching: boolean;
+  onAllowsTouchingChange: (allowed: boolean) => void;
   children?: React.ReactNode;
 }
 
-export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subtitle, actionLabel, source, readyNet, onClose, onUse, children }) => {
+export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subtitle, actionLabel, source, readyNet, onClose, onUse, allowsTouching, onAllowsTouchingChange, children }) => {
   const searchRef = useRef<NetSearch | null>(null);
   const [level, setLevel] = useState(0);
   const [status, setStatus] = useState<NetSearchStatus | null>(null);
@@ -35,13 +37,13 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
     setStatus(null);
     setError(null);
     if (!source) return;
-    const search = new NetSearch(createUnfoldProblem(source), source.bodyCount, PAGE, level, setStatus, problem => {
+    const search = new NetSearch(createUnfoldProblem(source, allowsTouching), source.bodyCount, PAGE, level, setStatus, problem => {
       console.error(problem);
       setError(problem.message);
     });
     searchRef.current = search;
     return () => search.stop();
-  }, [source]);
+  }, [allowsTouching, source]);
 
   useEffect(() => {
     if (!isSearching) return;
@@ -49,7 +51,7 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
     setSeconds(0);
     const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 250);
     return () => window.clearInterval(timer);
-  }, [isSearching, level]);
+  }, [allowsTouching, isSearching, level]);
 
   const solution = status?.layout ?? status?.solution ?? null;
   const net = useMemo(() => (source && solution ? createNet(source, solution) : null), [source, solution]);
@@ -107,6 +109,10 @@ export const UnfoldDialog: React.FC<UnfoldDialogProps> = ({ uiTheme, title, subt
                   </div>
                 </div>
               )}
+              <label className="flex items-center justify-between text-sm text-gray-700">
+                <span>{t('Nets may touch themselves (hard to cut out)')}</span>
+                <input type="checkbox" checked={allowsTouching} onChange={event => onAllowsTouchingChange(event.target.checked)} />
+              </label>
               {layout && (
                 <div className="text-sm font-medium text-gray-700">
                   {t('{nets} · edge length up to {length} cm on {page}', { nets: count(layout.netCount, 'net'), length: (layout.scale * INTERNAL_EDGE / 10).toFixed(2), page: PAGE.name })}

@@ -31,6 +31,8 @@ import { createExactNetInput } from './utils/exactNet';
 import { isMeshFile } from './utils/meshFiles';
 import { createSourceFromNet, getBounds, moveFaces, NetSource } from './utils/meshToNet';
 import { distinctColors } from './utils/colors';
+import { getEdgesAtOneVertex, getEdgesToMeet, getHingeEdges } from './utils/magnetOptions';
+import { doesJointTouch } from './utils/touching';
 import { loadTutorialState } from './utils/tutorialState';
 import { Cuboid, Calculator } from 'lucide-react';
 
@@ -339,6 +341,7 @@ const App: React.FC = () => {
   const [rearrangement, setRearrangement] = useState<{ net: PolyNet; source: NetSource } | null>(null); // open while the net stays the same
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
   const [colorView, setColorView] = useState<'nets' | 'sides' | null>(null); // colors shown instead of the real ones
+  const [showsHinges, setShowsHinges] = useState(false); // all hinges blink, whatever tool is used
   const showNetGroups = colorView === 'nets';
   const groupColorIndexRef = useRef(new Map<string, number>());
 
@@ -1116,8 +1119,13 @@ const App: React.FC = () => {
         faceBId: faceAId, edgeBIndex: edgeAIdx, ...(gluesLink ? { foldAngle: linked!.foldAngle, exactAngle: linked!.exactAngle } : { foldAngle: 0 })
      };
      newFaces[faceAId] = { ...newFaces[faceAId], parentId: faceBId, parentEdgeIndex: edgeBIdx, myEdgeIndex: edgeAIdx };
+     const gluedNet: PolyNet = { faces: newFaces, connections: [...net.connections.filter(conn => !gluesLink || conn !== linked), newConn] };
+     if (!otherSettings.allowsTouchingNets && doesJointTouch(gluedNet, newConn)) {
+       setMessage(t('The net would touch or overlap itself there. {shortcut} links the two edges and leaves the nets separate in 2D. A setting allows such nets.', { shortcut: formatShortcut(shortcuts.linkNetsTool) }));
+       return false;
+     }
      setActive3DNetRoot(faceAId);
-     pushHistory({ faces: newFaces, connections: [...net.connections.filter(conn => !gluesLink || conn !== linked), newConn] });
+     pushHistory(gluedNet);
      return true;
   };
   
@@ -1604,6 +1612,7 @@ const App: React.FC = () => {
     saveFileHandleRef.current = null;
     setFaceColorOverrides({});
     setColorView(null);
+    setShowsHinges(false);
     replaceNet(scene, [{ net: scene, selFaces: new Set(), selConns: new Set() }], 0);
   };
 
@@ -1763,6 +1772,11 @@ const App: React.FC = () => {
       if (matchesShortcut(e, shortcuts.sideCountView)) {
         e.preventDefault();
         setColorView(prev => (prev === 'sides' ? null : 'sides'));
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.hingeView)) {
+        e.preventDefault();
+        setShowsHinges(prev => !prev);
         return;
       }
       const measureAction = MEASURE_ACTIONS.find(([action]) => matchesShortcut(e, shortcuts[action]));
@@ -1988,6 +2002,17 @@ const App: React.FC = () => {
       ...groups.flatMap((group, index) => group.map(edge => ({ ...edge, color: HINGE_GROUP_COLORS[index % HINGE_GROUP_COLORS.length] })))
     ];
   }, [equalAnglePicks, magnetMode, selectedMagnetEdges, selectedMagnetTargetEdges]);
+  const hingeEdges = useMemo(() => (showsHinges ? getHingeEdges(net) : null), [net, showsHinges]);
+  const magnetOptions = useMemo(() => {
+    if (activeTool !== 'magnet' || picksMagnetVertices) return null;
+    if (magnetMode === 'regular') return selectedMagnetEdges.length < 2 ? getEdgesAtOneVertex(net, selectedMagnetEdges[0]) : null;
+    if (magnetMode === 'equal') {
+      if (!equalAnglePicks.picksPairs) return getHingeEdges(net);
+      return getEdgesToMeet(net, equalAnglePicks.waiting && 'edgeIndex' in equalAnglePicks.waiting ? equalAnglePicks.waiting : undefined);
+    }
+    if (!picksMagnetTargets) return selectedMagnetEdges.length < 2 ? getHingeEdges(net) : null;
+    return selectedMagnetTargetEdges.length < 2 ? getEdgesToMeet(net, selectedMagnetTargetEdges[0]) : null;
+  }, [activeTool, equalAnglePicks, magnetMode, net, picksMagnetTargets, picksMagnetVertices, selectedMagnetEdges, selectedMagnetTargetEdges]);
   const displayedMagnetVertices = useMemo(() => {
     if (magnetMode !== 'equal') return selectedMagnetVertices;
     const { pairs, waiting } = equalAnglePicks;
@@ -2104,6 +2129,8 @@ const App: React.FC = () => {
         onSelectMagnetMode={activateMagnetTool}
         measureKind={measureKind}
         onSelectMeasureKind={activateMeasureTool}
+        showsHinges={showsHinges}
+        onToggleHinges={() => setShowsHinges(prev => !prev)}
         onEscapeAction={handleEscapeAction}
         onImportShape={handleImportShape}
         onPrint={() => setShowPrintModal(true)}
@@ -2184,6 +2211,8 @@ const App: React.FC = () => {
               selectedMagnetEdges={activeTool === 'measure' ? measureMarks.edges2D : displayedMagnetEdges}
               selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices2D : displayedMagnetVertices}
               picksMagnetVertices={picksMagnetVertices}
+              magnetOptions={magnetOptions} hingeEdges={hingeEdges}
+              allowsTouchingNets={otherSettings.allowsTouchingNets}
               measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pickForMeasuring}
               backgroundClickExitsTool={otherSettings.backgroundClickExitsTool}
               onEmptyShortcut={handleEmptySpaceShortcut}
@@ -2227,6 +2256,7 @@ const App: React.FC = () => {
                     selectedMagnetEdges={displayedMagnetEdges}
                     selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices3D : displayedMagnetVertices}
                     picksMagnetVertices={picksMagnetVertices}
+                    magnetOptions={magnetOptions} hingeEdges={hingeEdges}
                     measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pick => pickForMeasuring({ ...pick, isFrom3D: true })}
                     linkSource={linkSource}
                     onPickLinkEdge={edge => handlePickLinkEdge(edge, true)}
@@ -2399,6 +2429,8 @@ const App: React.FC = () => {
           source={rearrangement.source}
           onClose={() => setRearrangement(null)}
           onUse={applyRearrangement}
+          allowsTouching={otherSettings.searchAllowsTouchingNets}
+          onAllowsTouchingChange={allowed => handleOtherSettingChange('searchAllowsTouchingNets', allowed)}
         />
       )}
 
@@ -2409,6 +2441,8 @@ const App: React.FC = () => {
           onFilesChange={setImportFiles}
           onClose={() => setImportFiles(null)}
           onImport={addImportedNet}
+          allowsTouching={otherSettings.searchAllowsTouchingNets}
+          onAllowsTouchingChange={allowed => handleOtherSettingChange('searchAllowsTouchingNets', allowed)}
         />
       )}
 

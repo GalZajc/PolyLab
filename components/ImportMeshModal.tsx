@@ -13,12 +13,14 @@ interface ImportMeshModalProps {
   onFilesChange: (files: File[]) => void;
   onClose: () => void;
   onImport: (net: PolyNet) => void;
+  allowsTouching: boolean;
+  onAllowsTouchingChange: (allowed: boolean) => void;
 }
 
 const isCsv = (file: File) => file.name.toLowerCase().endsWith('.csv');
 const nextFrame = () => new Promise(resolve => setTimeout(resolve, 30));
 
-export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files, onFilesChange, onClose, onImport }) => {
+export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files, onFilesChange, onClose, onImport, allowsTouching, onAllowsTouchingChange }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [raw, setRaw] = useState<RawMesh | null>(null);
   const [mesh, setMesh] = useState<PreparedMesh | null>(null);
@@ -94,6 +96,8 @@ export const ImportMeshModal: React.FC<ImportMeshModalProps> = ({ uiTheme, files
       readyNet={flatNet}
       onClose={onClose}
       onUse={onImport}
+      allowsTouching={allowsTouching}
+      onAllowsTouchingChange={onAllowsTouchingChange}
     >
       <button
         type="button"

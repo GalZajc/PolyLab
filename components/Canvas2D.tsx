@@ -8,7 +8,8 @@ import {
 } from '../utils/math';
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 import { getMeasureLines, picksVertices as measuresVertices, placeInNet } from '../utils/measure';
-import { MEASURE_COLOR } from '../utils/colors';
+import { HINGE_COLOR, MEASURE_COLOR } from '../utils/colors';
+import { doesJointTouch } from '../utils/touching';
 
 interface Canvas2DProps {
   net: PolyNet;
@@ -39,6 +40,11 @@ interface Canvas2DProps {
   selectedMagnetVertices?: MarkedVertex[];
   /** The hinges of the magnet are chosen, and the vertices to glue are picked now. */
   picksMagnetVertices?: boolean;
+  /** Edges that the magnet can use for its next pick. */
+  magnetOptions: MagnetEdge[] | null;
+  /** All hinges, while they are shown. */
+  hingeEdges: MagnetEdge[] | null;
+  allowsTouchingNets: boolean;
   measureKind: MeasureKind;
   measurePicks: MeasurePick[];
   onMeasurePick: (pick: MeasurePick) => void;
@@ -65,6 +71,9 @@ const SNAP_THRESHOLD = 20;
 const EDGE_HOVER_DISTANCE = 10; // px
 const VERTEX_CLICK_DISTANCE = 14; // px
 const EDGE_SHARE_OF_FACE = 0.35; // inside a face the link tools take only this part of the way to its middle as the edge
+const SAME_PLACE = 1e-3; // between edges that lie on each other
+const OPTION_WIDTH = 0.57; // of the edges that a magnet can use, relative to marked ones
+const OPTION_OUTLINE = 1.4; // px
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 5000; // the browser draws inaccurately beyond this
 const FIT_MARGIN = 40; // px
@@ -96,6 +105,15 @@ const playPlaceSound = () => {
     console.error("Audio context failed", e);
   }
 };
+
+interface Snap {
+  transform: { x: number, y: number, rotation: number };
+  parentId: string;
+  parentEdgeIdx: number;
+  childEdgeIdx: number;
+  templateFaceIdx: number; // Which face in the template is being snapped
+  isLoose?: boolean; // lies there without a hinge, because the net would touch itself: its hinge has to be chosen with the glue tool
+}
 
 interface EdgeMark {
   edgeIndex: number;
@@ -140,7 +158,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
-  picksMagnetVertices = false, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
+  picksMagnetVertices = false, magnetOptions, hingeEdges, allowsTouchingNets, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeWidth, edgeMarkWidth, vertexMarkRadius
 }) => {
@@ -152,13 +170,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   const [zoom, setZoom] = useState(1);
   const [mousePos, setMousePos] = useState<Point2D>({ x: 0, y: 0 });
   
-  const [preview, setPreview] = useState<{
-    transform: { x: number, y: number, rotation: number };
-    parentId: string;
-    parentEdgeIdx: number;
-    childEdgeIdx: number;
-    templateFaceIdx: number; // Which face in the template is being snapped
-  } | null>(null);
+  const [preview, setPreview] = useState<Snap | null>(null);
 
   const [interactionMode, setInteractionMode] = useState<'none' | 'panning' | 'selecting' | 'moving' | 'lasso'>('none');
   const dragStartRef = useRef<{x:number, y:number} | null>(null);
@@ -272,6 +284,170 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     return nearest;
   };
 
+  /** The shape or the copied faces as they are added at the snapped edge, or at the pointer. */
+  const buildPlacement = (snap: Snap | null, position: Point2D) => {
+    let joint: Connection | null = null;
+    const facesToAdd: PlacedFace[] = [];
+    const connsToAdd: Connection[] = [];
+    const idMap = new Map<string, string>();
+    
+    // 1. Generate new IDs
+    activeFaces.forEach((f: PlacedFace) => idMap.set(f.id, generateId()));
+
+    // 2. Determine Transformation for the Group
+    let anchorIdx = 0;
+    let targetTransform = { x: position.x, y: position.y, rotation: activeFaces[0].transform.rotation };
+    
+    if (snap) {
+      anchorIdx = snap.templateFaceIdx;
+      targetTransform = snap.transform;
+    } else {
+      targetTransform = {
+         x: position.x,
+         y: position.y,
+         rotation: activeFaces[0].transform.rotation
+      };
+    }
+
+    const anchorFace = activeFaces[anchorIdx];
+    const tAnchorOriginal = createTransform2D(anchorFace.transform.x, anchorFace.transform.y, anchorFace.transform.rotation);
+    const tTarget = createTransform2D(targetTransform.x, targetTransform.y, targetTransform.rotation);
+    const tAnchorInv = invert3(tAnchorOriginal);
+    const groupMatrix = matMul3(tTarget, tAnchorInv);
+
+    // 3. Create new faces with updated transforms and IDs
+    activeFaces.forEach((f: PlacedFace, idx: number) => {
+       const oldTx = createTransform2D(f.transform.x, f.transform.y, f.transform.rotation);
+       const newTx = matMul3(groupMatrix, oldTx);
+       
+       const x = newTx[2];
+       const y = newTx[5];
+       const rot = Math.atan2(newTx[3], newTx[0]);
+
+       const newId = idMap.get(f.id)!;
+       
+       let newParentId = null;
+       let newParentEdgeIndex = null;
+       let newMyEdgeIndex = null;
+
+       if (f.parentId && idMap.has(f.parentId)) {
+          newParentId = idMap.get(f.parentId)!;
+          newParentEdgeIndex = f.parentEdgeIndex;
+          newMyEdgeIndex = f.myEdgeIndex;
+       }
+
+       if (snap && !snap.isLoose && idx === anchorIdx) {
+          newParentId = snap.parentId;
+          newParentEdgeIndex = snap.parentEdgeIdx;
+          newMyEdgeIndex = snap.childEdgeIdx;
+          
+          joint = {
+             id: generateId(),
+             faceAId: snap.parentId,
+             edgeAIndex: snap.parentEdgeIdx,
+             faceBId: newId,
+             edgeBIndex: snap.childEdgeIdx,
+             foldAngle: 0
+          };
+          connsToAdd.push(joint);
+       }
+
+       facesToAdd.push({
+          ...f,
+          id: newId,
+          parentId: newParentId,
+          parentEdgeIndex: newParentEdgeIndex,
+          myEdgeIndex: newMyEdgeIndex,
+          transform: { x, y, rotation: rot }
+       });
+    });
+
+    // 4. Restore Internal Connections
+    if (activeTemplate && activeTemplate.connections) {
+       activeTemplate.connections.forEach(c => {
+           if (idMap.has(c.faceAId) && idMap.has(c.faceBId)) {
+               connsToAdd.push({
+                  id: generateId(),
+                  faceAId: idMap.get(c.faceAId)!,
+                  edgeAIndex: c.edgeAIndex,
+                  faceBId: idMap.get(c.faceBId)!,
+                  edgeBIndex: c.edgeBIndex,
+                  foldAngle: c.foldAngle,
+                  exactAngle: c.exactAngle,
+                  ...(c.separate ? { separate: true } : {})
+               });
+           }
+       });
+    }
+
+    return { faces: facesToAdd, connections: connsToAdd, joint: joint as Connection | null };
+  };
+
+  // Whether the net would touch itself, by snapped edge. Every move of the pointer asks again.
+  const touchesBySnap = useMemo(() => new Map<string, boolean>(), [net, activeTemplate, activeShape]);
+  const doesSnapTouch = (snap: Snap) => {
+    const key = [snap.parentId, snap.parentEdgeIdx, snap.templateFaceIdx, snap.childEdgeIdx].join(':');
+    let touches = touchesBySnap.get(key);
+    if (touches === undefined) {
+      const { faces, connections, joint } = buildPlacement(snap, snap.transform);
+      touches = doesJointTouch({
+        faces: { ...net.faces, ...Object.fromEntries(faces.map(face => [face.id, face])) },
+        connections: [...net.connections, ...connections]
+      }, joint!);
+      touchesBySnap.set(key, touches);
+    }
+    return touches;
+  };
+
+  /** The edge near the pointer that the placed shape goes to. */
+  const findSnap = (position: Point2D): Snap | null => {
+    const snaps: { distance: number; snap: Snap }[] = [];
+    
+    activeFaces.forEach((tmplFace: PlacedFace, tmplIdx: number) => {
+       const offset = vecSub(position, activeFaces[0].transform);
+       const approxFacePos = vecAdd(tmplFace.transform, offset);
+       
+       const tmplTx = createTransform2D(approxFacePos.x, approxFacePos.y, tmplFace.transform.rotation);
+       
+       Object.values(net.faces).forEach((boardFace: PlacedFace) => {
+          const boardTx = createTransform2D(boardFace.transform.x, boardFace.transform.y, boardFace.transform.rotation);
+          
+          boardFace.def.vertices.forEach((_, bEdgeIdx) => {
+             const [bp1, bp2] = getEdgeWorldPoints(boardFace.def.vertices, boardTx, bEdgeIdx);
+             const boardMid = { x: (bp1.x+bp2.x)/2, y: (bp1.y+bp2.y)/2 };
+
+             tmplFace.def.vertices.forEach((_, tEdgeIdx) => {
+                if (!edgesHaveMatchingLength(boardFace.def.vertices, bEdgeIdx, tmplFace.def.vertices, tEdgeIdx)) {
+                   return;
+                }
+                const [tp1, tp2] = getEdgeWorldPoints(tmplFace.def.vertices, tmplTx, tEdgeIdx);
+                const tmplMid = { x: (tp1.x+tp2.x)/2, y: (tp1.y+tp2.y)/2 };
+                
+                const d = vecLen(vecSub(boardMid, tmplMid));
+                if (d < SNAP_THRESHOLD / zoom) {
+                   const snap = calculateSnap(
+                      boardFace.def.vertices, boardTx, bEdgeIdx,
+                      tmplFace.def.vertices, tEdgeIdx
+                   );
+                   snaps.push({ distance: d, snap: {
+                      transform: snap,
+                      parentId: boardFace.id,
+                      parentEdgeIdx: bEdgeIdx,
+                      childEdgeIdx: tEdgeIdx,
+                      templateFaceIdx: tmplIdx
+                   } });
+                }
+             });
+          });
+       });
+    });
+    
+    snaps.sort((a, b) => a.distance - b.distance);
+    if (!allowsTouchingNets) return snaps.find(({ snap }) => !doesSnapTouch(snap))?.snap ?? null;
+    const nearest = snaps[0]?.snap;
+    return nearest ? { ...nearest, isLoose: doesSnapTouch(nearest) } : null;
+  };
+
   const handleSelectMouseDown = (worldPos: Point2D, isMulti: boolean) => {
     const clickedEdgeConnId = getClickedConnectionId(worldPos);
     if (clickedEdgeConnId) {
@@ -314,98 +490,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
 
     // --- Placement Logic (Paste / Add Shape) ---
     if (isPlacing && e.button === 0) {
-      const facesToAdd: PlacedFace[] = [];
-      const connsToAdd: Connection[] = [];
-      const idMap = new Map<string, string>();
-      
-      // 1. Generate new IDs
-      activeFaces.forEach((f: PlacedFace) => idMap.set(f.id, generateId()));
-
-      // 2. Determine Transformation for the Group
-      let anchorIdx = 0;
-      let targetTransform = { x: worldPos.x, y: worldPos.y, rotation: activeFaces[0].transform.rotation };
-      
-      if (preview) {
-        anchorIdx = preview.templateFaceIdx;
-        targetTransform = preview.transform;
-      } else {
-        targetTransform = {
-           x: worldPos.x,
-           y: worldPos.y,
-           rotation: activeFaces[0].transform.rotation
-        };
-      }
-
-      const anchorFace = activeFaces[anchorIdx];
-      const tAnchorOriginal = createTransform2D(anchorFace.transform.x, anchorFace.transform.y, anchorFace.transform.rotation);
-      const tTarget = createTransform2D(targetTransform.x, targetTransform.y, targetTransform.rotation);
-      const tAnchorInv = invert3(tAnchorOriginal);
-      const groupMatrix = matMul3(tTarget, tAnchorInv);
-
-      // 3. Create new faces with updated transforms and IDs
-      activeFaces.forEach((f: PlacedFace, idx: number) => {
-         const oldTx = createTransform2D(f.transform.x, f.transform.y, f.transform.rotation);
-         const newTx = matMul3(groupMatrix, oldTx);
-         
-         const x = newTx[2];
-         const y = newTx[5];
-         const rot = Math.atan2(newTx[3], newTx[0]);
-
-         const newId = idMap.get(f.id)!;
-         
-         let newParentId = null;
-         let newParentEdgeIndex = null;
-         let newMyEdgeIndex = null;
-
-         if (f.parentId && idMap.has(f.parentId)) {
-            newParentId = idMap.get(f.parentId)!;
-            newParentEdgeIndex = f.parentEdgeIndex;
-            newMyEdgeIndex = f.myEdgeIndex;
-         }
-
-         if (preview && idx === anchorIdx) {
-            newParentId = preview.parentId;
-            newParentEdgeIndex = preview.parentEdgeIdx;
-            newMyEdgeIndex = preview.childEdgeIdx;
-            
-            connsToAdd.push({
-               id: generateId(),
-               faceAId: preview.parentId,
-               edgeAIndex: preview.parentEdgeIdx,
-               faceBId: newId,
-               edgeBIndex: preview.childEdgeIdx,
-               foldAngle: 0
-            });
-         }
-
-         facesToAdd.push({
-            ...f,
-            id: newId,
-            parentId: newParentId,
-            parentEdgeIndex: newParentEdgeIndex,
-            myEdgeIndex: newMyEdgeIndex,
-            transform: { x, y, rotation: rot }
-         });
-      });
-
-      // 4. Restore Internal Connections
-      if (activeTemplate && activeTemplate.connections) {
-         activeTemplate.connections.forEach(c => {
-             if (idMap.has(c.faceAId) && idMap.has(c.faceBId)) {
-                 connsToAdd.push({
-                    id: generateId(),
-                    faceAId: idMap.get(c.faceAId)!,
-                    edgeAIndex: c.edgeAIndex,
-                    faceBId: idMap.get(c.faceBId)!,
-                    edgeBIndex: c.edgeBIndex,
-                    foldAngle: c.foldAngle,
-                    exactAngle: c.exactAngle,
-                    ...(c.separate ? { separate: true } : {})
-                 });
-             }
-         });
-      }
-      
+      const { faces: facesToAdd, connections: connsToAdd } = buildPlacement(findSnap(worldPos), worldPos); // the net may have changed since the preview
       onAddFaces(facesToAdd, connsToAdd);
       playPlaceSound();
       return;
@@ -568,7 +653,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
               f.def.vertices.forEach((_, idx) => {
                   const [p1, p2] = getEdgeWorldPoints(f.def.vertices, tx, idx);
                   const d = distPointToSegment(worldPos, p1, p2);
-                  if (d < minD) {
+                  // Of edges that lie on each other the link tools take the one of the face under the pointer.
+                  if (d < minD || (f.id === linkedFaceId && d < minD + SAME_PLACE)) {
                       // A hinge has no room for a second face.
                       const connection = linkedFaceId && linkSource ? getConnectionForFaceEdge(net, f.id, idx) : null;
                       if (connection && connection !== sourceConnection) return;
@@ -618,50 +704,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     }
 
     if (isPlacing) {
-       let bestDist = SNAP_THRESHOLD / zoom;
-       let bestSnap = null;
-       
-       activeFaces.forEach((tmplFace: PlacedFace, tmplIdx: number) => {
-          const offset = vecSub(worldPos, activeFaces[0].transform);
-          const approxFacePos = vecAdd(tmplFace.transform, offset);
-          
-          const tmplTx = createTransform2D(approxFacePos.x, approxFacePos.y, tmplFace.transform.rotation);
-          
-          Object.values(net.faces).forEach((boardFace: PlacedFace) => {
-             const boardTx = createTransform2D(boardFace.transform.x, boardFace.transform.y, boardFace.transform.rotation);
-             
-             boardFace.def.vertices.forEach((_, bEdgeIdx) => {
-                const [bp1, bp2] = getEdgeWorldPoints(boardFace.def.vertices, boardTx, bEdgeIdx);
-                const boardMid = { x: (bp1.x+bp2.x)/2, y: (bp1.y+bp2.y)/2 };
-
-                tmplFace.def.vertices.forEach((_, tEdgeIdx) => {
-                   if (!edgesHaveMatchingLength(boardFace.def.vertices, bEdgeIdx, tmplFace.def.vertices, tEdgeIdx)) {
-                      return;
-                   }
-                   const [tp1, tp2] = getEdgeWorldPoints(tmplFace.def.vertices, tmplTx, tEdgeIdx);
-                   const tmplMid = { x: (tp1.x+tp2.x)/2, y: (tp1.y+tp2.y)/2 };
-                   
-                   const d = vecLen(vecSub(boardMid, tmplMid));
-                   if (d < bestDist) {
-                      const snap = calculateSnap(
-                         boardFace.def.vertices, boardTx, bEdgeIdx,
-                         tmplFace.def.vertices, tEdgeIdx
-                      );
-                      bestDist = d;
-                      bestSnap = {
-                         transform: snap,
-                         parentId: boardFace.id,
-                         parentEdgeIdx: bEdgeIdx,
-                         childEdgeIdx: tEdgeIdx,
-                         templateFaceIdx: tmplIdx
-                      };
-                   }
-                });
-             });
-          });
-       });
-       
-       setPreview(bestSnap);
+       setPreview(findSnap(worldPos));
        return;
     }
   };
@@ -768,6 +811,15 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     return marks;
   }, [net, selectedConnectionIds, selectedMagnetEdges, hoveredEdge, linkSource, edgeMarkWidth]);
 
+  const getEdgesPath = (edges: MagnetEdge[] | null) => edges?.map(({ faceId, edgeIndex }) => {
+    const face = net.faces[faceId];
+    if (!face) return '';
+    const [p, q] = getEdgeWorldPoints(face.def.vertices, createTransform2D(face.transform.x, face.transform.y, face.transform.rotation), edgeIndex);
+    return `M${p.x} ${p.y}L${q.x} ${q.y}`;
+  }).join('');
+  const optionsPath = useMemo(() => getEdgesPath(magnetOptions), [magnetOptions, net]);
+  const hingesPath = useMemo(() => getEdgesPath(hingeEdges), [hingeEdges, net]);
+
   const measureLines = useMemo(
     () => (isMeasuring ? getSettledLines(net, measureKind, measurePicks, faceId => placeInNet(net.faces[faceId])) : null),
     [isMeasuring, measureKind, measurePicks, net]
@@ -830,6 +882,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           
           {faceLayer}
 
+          {optionsPath && [['#0f172a', OPTION_OUTLINE], ['#ffffff', 0]].map(([color, extra]) => (
+            <path key={color} d={optionsPath} fill="none" stroke={color as string} strokeWidth={OPTION_WIDTH * edgeMarkWidth + (extra as number)} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+          ))}
+
           {/* Above all faces, so that a neighbor does not cover half of a mark. */}
           {Array.from(marksByFace, ([faceId, marks]) => {
             const face = net.faces[faceId];
@@ -849,6 +905,8 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
               </g>
             );
           })}
+
+          {hingesPath && <path d={hingesPath} fill="none" stroke={HINGE_COLOR} strokeWidth={edgeMarkWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="measure-blink pointer-events-none" />}
 
           {picksVertices && (Object.values(net.faces) as PlacedFace[]).map(face => (
             <g key={`vertices-${face.id}`} transform={`translate(${face.transform.x}, ${face.transform.y}) rotate(${face.transform.rotation * 180 / Math.PI})`}>
