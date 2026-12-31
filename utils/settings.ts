@@ -7,6 +7,8 @@ export interface OtherSettings {
   backgroundClickExitsTool: boolean;
   hideRegularPolygonButtons: boolean;
   hide3DButton: boolean;
+  hideEscapeButton: boolean;
+  framedButtons: boolean;
   /** Marks in 2D and 3D, at the zoom of an empty canvas, where an ordinary edge is 60 long. They stay as large on the screen at any zoom. Other states of a mark, such as hovering, keep their proportion to these. */
   edgeMarkWidth2D: number;
   vertexMarkRadius2D: number;
@@ -25,6 +27,8 @@ export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
   backgroundClickExitsTool: false,
   hideRegularPolygonButtons: false,
   hide3DButton: false,
+  hideEscapeButton: false,
+  framedButtons: false,
   edgeMarkWidth2D: 4,
   vertexMarkRadius2D: 5.6,
   edgeMarkRadius: 1.5,

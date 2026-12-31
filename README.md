@@ -133,6 +133,8 @@ Current settings include:
 - Optional background-click tool exit behavior.
 - Option to hide the regular `3/4/5/6` polygon quick buttons.
 - Option to hide the button for the 3D view, which `Shift+Enter` shows and hides as well.
+- Option to hide the button for normal selection, which `Esc` does as well.
+- Option to draw frames around the buttons on the left.
 - Thickness of marked edges and size of marked vertices, separately for 2D and 3D, for all tools.
 - Option to show the marks in 3D through the faces; otherwise faces in front cover them.
 - Option to keep the 3D pivot in the centroid of the net. A pivot picked by middle click then lasts until the net changes.

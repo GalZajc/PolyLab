@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { FaceDefinition, ShapeType } from '../types';
 import { MagnetMode, MeasureKind, ToolName } from '../types';
 import {
@@ -80,6 +80,17 @@ interface ToolbarProps {
 }
 
 const OUTLINE_WIDTH = 1.25; // of the shapes on the buttons
+const ICON_SIZE = 22; // px, with a margin of 2 around the drawing
+const SHAPE_CLASS = 'h-5 w-5'; // as large as the drawing of an icon
+
+/** The same for every button of the bar. */
+const getButtonClass = (isFramed: boolean, isActive = false, tone: 'blue' | 'purple' = 'blue') => {
+  const colors = isActive
+    ? (tone === 'blue' ? 'bg-blue-100 border-blue-500 text-blue-700' : 'bg-purple-100 border-purple-500 text-purple-700')
+    : isFramed ? 'bg-white border-gray-200 hover:bg-gray-50 text-gray-600' : 'border-transparent hover:bg-gray-200 text-gray-600';
+  return `group relative my-px flex h-8 w-8 shrink-0 cursor-pointer select-none items-center justify-center rounded border transition-colors ${isFramed ? 'shadow' : ''} ${colors}`;
+};
+const FrameContext = React.createContext(false);
 
 const DefinitionIcon: React.FC<{ definition: FaceDefinition; className?: string }> = ({ definition, className }) => {
   let minX = Infinity;
@@ -153,26 +164,27 @@ const ShapeButton: React.FC<{
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   title: string;
   icon?: React.ReactNode;
-}> = ({ type, active, onClick, title, icon }) => (
+}> = ({ type, active, onClick, title, icon }) => {
+  const isFramed = useContext(FrameContext);
+  return (
   <button
     onClick={event => {
       event.currentTarget.blur();
       onClick(event);
     }}
-    className={`group relative my-0.5 flex h-[34px] w-[34px] shrink-0 select-none items-center justify-center rounded border shadow transition-colors ${
-      active ? 'bg-blue-100 border-blue-500 text-blue-700' : 'bg-white border-gray-200 hover:bg-gray-50 text-gray-600'
-    }`}
+    className={getButtonClass(isFramed, active)}
     aria-label={title}
   >
-    <div className="pointer-events-none flex h-[26px] w-[26px] items-center justify-center">
+    <div className={`pointer-events-none flex items-center justify-center ${SHAPE_CLASS}`}>
       {icon ? icon : <PolygonIcon type={type} className="h-full w-full" />}
     </div>
     <TooltipBubble text={title} />
   </button>
-);
+  );
+};
 
 const MeasureIcon: React.FC<{ kind: MeasureKind }> = ({ kind }) => (
-  <svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+  <svg viewBox="0 0 24 24" width={ICON_SIZE} height={ICON_SIZE} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
     {kind === 'distance' && ( // a tape measure, pulled out
       <>
         <path d="M2 19.5V9a5.5 5.5 0 0 1 5.5-5.5h1A5.5 5.5 0 0 1 14 9v10.5z" />
@@ -190,11 +202,11 @@ const MeasureIcon: React.FC<{ kind: MeasureKind }> = ({ kind }) => (
   </svg>
 );
 
-const MEASURE_TOOLS: { kind: MeasureKind; title: TextKey; shortcutAction: ShortcutAction }[] = [
-  { kind: 'distance', title: 'Measure Distance', shortcutAction: 'distanceTool' },
-  { kind: 'edgeAngle', title: 'Measure Angle: 2 Edges', shortcutAction: 'edgeAngleTool' },
-  { kind: 'vertexAngle', title: 'Measure Angle: 3 or 4 Vertices', shortcutAction: 'vertexAngleTool' },
-  { kind: 'faceAngle', title: 'Measure Angle: 2 Faces', shortcutAction: 'faceAngleTool' }
+type AngleKind = Exclude<MeasureKind, 'distance'>;
+const ANGLE_TOOLS: { kind: AngleKind; title: TextKey; label: TextKey; shortcutAction: ShortcutAction }[] = [
+  { kind: 'edgeAngle', title: 'Measure Angle: 2 Edges', label: '2 Edges', shortcutAction: 'edgeAngleTool' },
+  { kind: 'vertexAngle', title: 'Measure Angle: 3 or 4 Vertices', label: '3 or 4 Vertices', shortcutAction: 'vertexAngleTool' },
+  { kind: 'faceAngle', title: 'Measure Angle: 2 Faces', label: '2 Faces', shortcutAction: 'faceAngleTool' }
 ];
 
 const ToolButton: React.FC<{
@@ -203,21 +215,22 @@ const ToolButton: React.FC<{
   onClick: () => void;
   title: string;
   hidesTooltip?: boolean;
-}> = ({ icon, active, onClick, title, hidesTooltip = false }) => (
+}> = ({ icon, active, onClick, title, hidesTooltip = false }) => {
+  const isFramed = useContext(FrameContext);
+  return (
   <button
     onClick={event => {
       event.currentTarget.blur();
       onClick();
     }}
-    className={`group relative my-0.5 flex h-[34px] w-[34px] shrink-0 select-none items-center justify-center rounded border shadow transition-colors ${
-      active ? 'bg-purple-100 border-purple-500 text-purple-700' : 'bg-white border-gray-200 hover:bg-gray-50 text-gray-600'
-    }`}
+    className={getButtonClass(isFramed, active, 'purple')}
     aria-label={title}
   >
     {icon}
     {!hidesTooltip && <TooltipBubble text={title} />}
   </button>
-);
+  );
+};
 
 export const Toolbar: React.FC<ToolbarProps> = ({
   activeShape,
@@ -252,6 +265,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onOtherSettingChange,
   onStartTutorial
 }) => {
+  const isFramed = otherSettings.framedButtons;
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [showNgonInput, setShowNgonInput] = useState(false);
   const [showCatalanMenu, setShowCatalanMenu] = useState(false);
@@ -262,6 +276,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const [showBucketMenu, setShowBucketMenu] = useState(false);
   const [bucketTool, setBucketTool] = useState<'bucket' | 'bucketFace'>('bucket'); // the variant used last
   const [showMoreTools, setShowMoreTools] = useState(false);
+  const [showAngleMenu, setShowAngleMenu] = useState(false);
+  const [angleKind, setAngleKind] = useState<AngleKind>('edgeAngle'); // the variant used last
   const [linkTool, setLinkTool] = useState<'link' | 'linkNets'>('link'); // the variant used last
   const [ngonValue, setNgonValue] = useState('7');
   const [builderKind, setBuilderKind] = useState<'triangle' | 'kite' | 'trapezoid' | 'parallelogram' | 'pentagon' | null>(null);
@@ -297,6 +313,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     setShowLinkMenu(false);
     setShowBucketMenu(false);
     setShowMoreTools(false);
+    setShowAngleMenu(false);
     setBuilderKind(null);
     setShowSettings(false);
   };
@@ -324,7 +341,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   useEffect(() => {
     if (activeTool === 'link' || activeTool === 'linkNets') setLinkTool(activeTool);
     if (activeTool === 'bucket' || activeTool === 'bucketFace') setBucketTool(activeTool);
-  }, [activeTool]);
+    if (activeTool === 'measure' && measureKind !== 'distance') setAngleKind(measureKind);
+  }, [activeTool, measureKind]);
 
   const previewDefinitions = {
     triangle: createTriangleFaceDefinition(3, 4, 5, '#f59e0b'),
@@ -397,16 +415,25 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     { tool: 'bucketFace', title: 'Only One Face', shortcutAction: 'bucketFaceTool' }
   ];
 
+  const activeAngleTool = ANGLE_TOOLS.find(tool => tool.kind === angleKind)!;
+  const toggleMeasuring = (kind: MeasureKind) => {
+    closeMenus();
+    if (activeTool === 'measure' && measureKind === kind) onEscapeAction();
+    else onSelectMeasureKind(kind);
+  };
+
   const activeMagnetOption = magnetModeOptions.find(option => option.mode === magnetMode) || magnetModeOptions[0];
 
   return (
-    <>
+    <FrameContext.Provider value={isFramed}>
       <div
         ref={toolbarRef}
         onWheel={event => { if (!(event.target as Element).closest('.menu-panel')) scrollButtons(event.deltaY); }}
         className={`relative z-30 flex h-full w-12 shrink-0 select-none flex-col items-center overflow-visible border-r py-2.5 ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-subtle)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-gray-100'}`}
       >
       <div ref={buttonsRef} style={{ marginTop: -scrollTop }} className="flex min-h-full w-full shrink-0 flex-col items-center">
+        {!otherSettings.hideEscapeButton && (
+        <>
         <button
           onClick={event => {
             event.currentTarget.blur();
@@ -417,18 +444,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             onSelectShape(null);
             onSelectTool('select');
           }}
-          className={`group relative mb-2 rounded p-2 ${activeTool === 'select' && !activeShape ? 'bg-blue-200 text-blue-800' : 'hover:bg-gray-200 text-gray-600'}`}
+          className={getButtonClass(isFramed, activeTool === 'select' && !activeShape)}
           aria-label={withShortcut('Select Mode / Cancel', 'cancel')}
         >
-          <MousePointer2 size={20} />
+          <MousePointer2 size={ICON_SIZE} />
           <TooltipBubble text={withShortcut('Select Mode / Cancel', 'cancel')} />
         </button>
 
-        <div className="mb-1.5 w-8 border-b border-gray-300" />
+        <div className="my-1 w-8 shrink-0 border-b border-gray-300" />
+        </>
+        )}
 
-        <ToolButton title={withShortcut('Lasso Select', 'lassoTool')} active={activeTool === 'lasso'} onClick={() => handleToolButtonClick('lasso')} icon={<Lasso size={22} />} />
+        <ToolButton title={withShortcut('Lasso Select', 'lassoTool')} active={activeTool === 'lasso'} onClick={() => handleToolButtonClick('lasso')} icon={<Lasso size={ICON_SIZE} />} />
         <div className="relative">
-          <ToolButton title={withShortcut(linkTool === 'link' ? 'Glue Nets (Select 2 edges)' : 'Link Nets, Separate in 2D (Select 2 edges)', linkTool === 'link' ? 'linkTool' : 'linkNetsTool')} active={activeTool === 'link' || activeTool === 'linkNets'} onClick={() => handleToolButtonClick(linkTool)} icon={<Link size={22} />} />
+          <ToolButton title={withShortcut(linkTool === 'link' ? 'Glue Nets (Select 2 edges)' : 'Link Nets, Separate in 2D (Select 2 edges)', linkTool === 'link' ? 'linkTool' : 'linkNetsTool')} active={activeTool === 'link' || activeTool === 'linkNets'} onClick={() => handleToolButtonClick(linkTool)} icon={<Link size={ICON_SIZE} />} />
           <button
             type="button"
             onClick={event => {
@@ -468,8 +497,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </MenuPanel>
           )}
         </div>
-        <ToolButton title={withShortcut('Rotate Tool (Select face)', 'rotateTool')} active={activeTool === 'rotate'} onClick={() => handleToolButtonClick('rotate')} icon={<RotateCw size={22} />} />
-        <ToolButton title={withShortcut('Reflect Selection', 'reflectTool')} active={activeTool === 'flip'} onClick={() => handleToolButtonClick('flip')} icon={<FlipHorizontal size={22} />} />
+        <ToolButton title={withShortcut('Rotate Tool (Select face)', 'rotateTool')} active={activeTool === 'rotate'} onClick={() => handleToolButtonClick('rotate')} icon={<RotateCw size={ICON_SIZE} />} />
+        <ToolButton title={withShortcut('Reflect Selection', 'reflectTool')} active={activeTool === 'flip'} onClick={() => handleToolButtonClick('flip')} icon={<FlipHorizontal size={ICON_SIZE} />} />
         <div className="relative">
           <ToolButton title={withShortcut(activeMagnetOption.title, activeMagnetOption.shortcutAction)} active={activeTool === 'magnet'} onClick={() => {
             if (activeTool === 'magnet') {
@@ -479,7 +508,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             }
             closeMenus();
             onSelectMagnetMode(magnetMode);
-          }} icon={<Magnet size={22} />} />
+          }} icon={<Magnet size={ICON_SIZE} />} />
           <button
             type="button"
             onClick={event => {
@@ -520,7 +549,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           )}
         </div>
         <div className="relative">
-          <ToolButton title={withShortcut(bucketTool === 'bucket' ? 'Color Bucket' : 'Color One Face', bucketTool === 'bucket' ? 'bucketTool' : 'bucketFaceTool')} active={activeTool === 'bucket' || activeTool === 'bucketFace'} onClick={() => handleToolButtonClick(activeTool === 'bucket' || activeTool === 'bucketFace' ? activeTool : bucketTool)} icon={<PaintBucket size={20} />} />
+          <ToolButton title={withShortcut(bucketTool === 'bucket' ? 'Color Bucket' : 'Color One Face', bucketTool === 'bucket' ? 'bucketTool' : 'bucketFaceTool')} active={activeTool === 'bucket' || activeTool === 'bucketFace'} onClick={() => handleToolButtonClick(activeTool === 'bucket' || activeTool === 'bucketFace' ? activeTool : bucketTool)} icon={<PaintBucket size={ICON_SIZE} />} />
           <button
             type="button"
             onClick={event => {
@@ -567,24 +596,65 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             const shouldOpen = !showMoreTools;
             closeMenus();
             setShowMoreTools(shouldOpen);
-          }} icon={<Plus size={22} />} />
+          }} icon={<Plus size={ICON_SIZE} />} />
           {showMoreTools && (
             <MenuPanel className={`top-0 flex w-max max-w-[11rem] flex-wrap gap-x-1 !overflow-visible rounded-xl border px-1.5 py-1 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
-              {MEASURE_TOOLS.map(({ kind, title, shortcutAction }) => {
-                const isActive = activeTool === 'measure' && measureKind === kind;
-                return (
-                  <ToolButton key={kind} title={withShortcut(title, shortcutAction)} active={isActive} icon={<MeasureIcon kind={kind} />} onClick={() => {
-                    closeMenus();
-                    if (isActive) onEscapeAction();
-                    else onSelectMeasureKind(kind);
-                  }} />
-                );
-              })}
+              <ToolButton
+                title={withShortcut('Measure Distance', 'distanceTool')}
+                active={activeTool === 'measure' && measureKind === 'distance'}
+                hidesTooltip={showAngleMenu}
+                onClick={() => toggleMeasuring('distance')}
+                icon={<MeasureIcon kind="distance" />}
+              />
+              <div className="relative">
+                <ToolButton
+                  title={withShortcut(activeAngleTool.title, activeAngleTool.shortcutAction)}
+                  active={activeTool === 'measure' && measureKind !== 'distance'}
+                  hidesTooltip={showAngleMenu}
+                  onClick={() => toggleMeasuring(activeTool === 'measure' && measureKind !== 'distance' ? measureKind : angleKind)}
+                  icon={<MeasureIcon kind="edgeAngle" />}
+                />
+                <button
+                  type="button"
+                  onClick={event => {
+                    event.stopPropagation();
+                    event.currentTarget.blur();
+                    setShowAngleMenu(!showAngleMenu);
+                  }}
+                  className="absolute bottom-0 right-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
+                  aria-label={t('Open Angle Modes')}
+                >
+                  <ChevronDown size={9} />
+                </button>
+                {showAngleMenu && (
+                  <MenuPanel className={`top-0 w-60 rounded-xl border p-2 shadow-2xl ${uiTheme === 'dark' ? 'ui-theme-dark border-[color:var(--ui-border)] bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'border-gray-200 bg-white'}`}>
+                    <div className="mb-2 px-2 pt-1 text-xs font-semibold text-gray-500">{t('Angle Between')}</div>
+                    <div className="space-y-1">
+                      {ANGLE_TOOLS.map(option => (
+                        <button
+                          key={option.kind}
+                          type="button"
+                          onClick={() => {
+                            closeMenus();
+                            onSelectMeasureKind(option.kind);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                            angleKind === option.kind ? 'bg-blue-100 text-blue-700' : 'menu-hover text-gray-700 hover:bg-gray-100'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2"><MeasureIcon kind={option.kind} />{t(option.label)}</span>
+                          <span className="text-[11px] text-gray-500">{shortcutTitles[option.shortcutAction]}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </MenuPanel>
+                )}
+              </div>
             </MenuPanel>
           )}
         </div>
 
-        <div className="mb-1.5 mt-1.5 w-8 border-b border-gray-300" />
+        <div className="my-1 w-8 shrink-0 border-b border-gray-300" />
 
         {!otherSettings.hideRegularPolygonButtons && (
           <>
@@ -598,12 +668,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <div className="relative">
           <button
             onClick={handleNgonClick}
-            className={`group relative my-0.5 flex h-[34px] w-[34px] shrink-0 select-none items-center justify-center rounded border shadow transition-colors ${
-              activeShape && activeShape.startsWith('ngon') ? 'bg-blue-100 border-blue-500 text-blue-700' : 'bg-white border-gray-200 hover:bg-gray-50 text-gray-600'
-            }`}
+            className={getButtonClass(isFramed, !!activeShape?.startsWith('ngon'))}
             aria-label={withFixedShortcut('Custom N-gon', '7-9')}
           >
-            <NgonIcon className="h-[26px] w-[26px]" />
+            <NgonIcon className={SHAPE_CLASS} />
             <TooltipBubble text={withFixedShortcut('Custom N-gon', '7-9')} />
           </button>
 
@@ -714,10 +782,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               closeMenus();
               setShowCatalanMenu(shouldOpen);
             }}
-            className="group relative my-0.5 flex h-[34px] w-[34px] shrink-0 select-none items-center justify-center rounded border border-gray-200 bg-white text-gray-600 shadow transition-colors hover:bg-gray-50"
+            className={getButtonClass(isFramed)}
             aria-label={t('Catalan Solid Face Presets')}
           >
-            <CatalanIcon className="h-[26px] w-[26px]" />
+            <CatalanIcon className={SHAPE_CLASS} />
             <TooltipBubble text={t('Catalan Solid Face Presets')} />
           </button>
         </div>
@@ -755,8 +823,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </MenuPanel>
         )}
 
-        <label className="group relative my-0.5 flex h-[34px] w-[34px] shrink-0 cursor-pointer select-none items-center justify-center rounded border border-gray-200 bg-white text-gray-600 shadow transition-colors hover:bg-gray-50" aria-label={t('Import Custom Shape (CSV/TXT)')}>
-          <div className="flex h-[26px] w-[26px] items-center justify-center">
+        <label className={getButtonClass(isFramed)} aria-label={t('Import Custom Shape (CSV/TXT)')}>
+          <div className={`flex items-center justify-center ${SHAPE_CLASS}`}>
             <CustomShapeIcon className="h-full w-full" />
           </div>
           <input type="file" className="hidden" accept=".csv,.txt,.dat" onChange={onImportShape} />
@@ -765,16 +833,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         <div className="flex-1" />
 
-        <div className="mb-4 w-8 border-b border-gray-300" />
+        <div className="my-1 w-8 shrink-0 border-b border-gray-300" />
 
-        <button onClick={event => { event.currentTarget.blur(); onPrint(); closeMenus(); }} className="group relative mb-2 rounded p-2 text-gray-600 hover:bg-gray-200" aria-label={withShortcut('Print / Export', 'print')}>
-          <Printer size={20} />
+        <button onClick={event => { event.currentTarget.blur(); onPrint(); closeMenus(); }} className={getButtonClass(isFramed)} aria-label={withShortcut('Print / Export', 'print')}>
+          <Printer size={ICON_SIZE} />
           <TooltipBubble text={withShortcut('Print / Export', 'print')} />
         </button>
 
-        <div className="relative mb-2">
-          <button onClick={event => { event.currentTarget.blur(); onSave(); closeMenus(); }} className="group relative rounded p-2 text-gray-600 hover:bg-gray-200" aria-label={withShortcut('Save', 'save')}>
-            <Download size={20} />
+        <div className="relative">
+          <button onClick={event => { event.currentTarget.blur(); onSave(); closeMenus(); }} className={getButtonClass(isFramed)} aria-label={withShortcut('Save', 'save')}>
+            <Download size={ICON_SIZE} />
             <TooltipBubble text={withShortcut('Save', 'save')} />
           </button>
           <button
@@ -833,9 +901,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </MenuPanel>
           )}
         </div>
-        <div className="relative mb-2">
-          <label className="group relative block cursor-pointer rounded p-2 text-gray-600 hover:bg-gray-200" aria-label={withShortcut('Open', 'open')}>
-            <Upload size={20} />
+        <div className="relative">
+          <label className={getButtonClass(isFramed)} aria-label={withShortcut('Open', 'open')}>
+            <Upload size={ICON_SIZE} />
             <input ref={loadInputRef} type="file" className="hidden" accept=".json" onChange={onLoad} />
             <TooltipBubble text={withShortcut('Open', 'open')} />
           </label>
@@ -903,10 +971,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             closeMenus();
             setShowSettings(shouldOpen);
           }}
-          className="group relative mb-2 rounded p-2 text-gray-500 hover:bg-gray-200"
+          className={getButtonClass(isFramed)}
           aria-label={t('Settings')}
         >
-          <Settings size={20} />
+          <Settings size={ICON_SIZE} />
           <TooltipBubble text={t('Settings')} />
         </button>
         {builderKind && (
@@ -930,6 +998,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           )}
       </div>
       </div>
-    </>
+    </FrameContext.Provider>
   );
 };

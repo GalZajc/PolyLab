@@ -8,6 +8,7 @@ import { compute3DLayout, applyMatrix4, getConnectionForFaceEdge, Mat4, MagnetGu
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 import { getMeasureLines, picksVertices as measuresVertices, placeInBody, Segment } from '../utils/measure';
 import { MEASURE_COLOR } from '../utils/colors';
+import { getPaintOrder, MAX_FACES_IN_MOTION } from '../utils/paintOrder';
 
 // Fix for missing Intrinsic elements in JSX (Three.js + HTML)
 declare global {
@@ -133,6 +134,10 @@ function normalizeFaceColor(color: string): { color: string; opacity: number; tr
   };
 }
 
+// Without transparent faces all edges are painted after all faces.
+const FACE_ORDER = 1;
+const EDGE_ORDER = 2;
+
 // Memoized without the handlers, which always go through the latest props. Imported nets can have thousands of faces.
 const FaceMesh = React.memo<{ 
     face: PlacedFace, 
@@ -173,10 +178,10 @@ const FaceMesh = React.memo<{
   const outline = useMemo(() => [...face.def.vertices, face.def.vertices[0]].map(({ x, y }): [number, number, number] => [x, y, 0]), [face.def.vertices]);
 
   return (
-    <group matrixAutoUpdate={false} matrix={matrix}>
+    <group matrixAutoUpdate={false} matrix={matrix} userData={{ faceId: face.id }}>
       <mesh 
         geometry={geometry}
-        renderOrder={1}
+        renderOrder={FACE_ORDER}
         onPointerOver={(e: any) => { e.stopPropagation(); onHover(face.id); }}
         onPointerDown={(e: any) => {
           if (e.nativeEvent.button !== 0 && e.nativeEvent.button !== 1) return;
@@ -230,12 +235,12 @@ const FaceMesh = React.memo<{
         />
       </mesh>
       {edgeWidth === PLAIN_LINE_WIDTH ? (
-        <lineSegments renderOrder={2} raycast={() => null}>
+        <lineSegments renderOrder={EDGE_ORDER} raycast={() => null}>
           <edgesGeometry args={[geometry]} />
           <lineBasicMaterial color="black" depthWrite={false} transparent opacity={isDimmed ? 0.18 : 1} />
         </lineSegments>
       ) : (
-        <Line points={outline} color="black" lineWidth={edgeWidth} depthWrite={false} transparent opacity={isDimmed ? 0.18 : 1} renderOrder={2} raycast={() => null} />
+        <Line points={outline} color="black" lineWidth={edgeWidth} depthWrite={false} transparent opacity={isDimmed ? 0.18 : 1} renderOrder={EDGE_ORDER} raycast={() => null} />
       )}
     </group>
   );
@@ -602,6 +607,37 @@ const SceneRenderer: React.FC<{ isFrozenRef: React.RefObject<boolean>; controlsR
     gl.render(scene, camera);
     drawnWidthRef.current = size.width;
   }, 1); // a positive priority replaces the automatic drawing
+  return null;
+};
+
+// A transparent face covers only what is painted before it, so the faces, each with its edges, are then painted from the farthest to the nearest.
+const PaintOrder: React.FC<{
+  groupRef: React.RefObject<THREE.Group | null>;
+  faces: { id: string; corners: THREE.Vector3[] }[] | null; // null without transparent faces
+}> = ({ groupRef, faces }) => {
+  const lastRef = useRef<{ faces: typeof faces; view: THREE.Matrix4; orders: Map<string, number>; isQuick: boolean }>({ faces: null, view: new THREE.Matrix4(), orders: new Map(), isQuick: false });
+  useFrame(({ camera }) => {
+    const last = lastRef.current;
+    if (!faces && !last.faces) return;
+    camera.updateMatrixWorld();
+    const hasMoved = !camera.matrixWorldInverse.equals(last.view);
+    if (faces !== last.faces || hasMoved || last.isQuick) {
+      last.faces = faces;
+      last.isQuick = hasMoved && !!faces && faces.length > MAX_FACES_IN_MOTION;
+      last.view.copy(camera.matrixWorldInverse);
+      last.orders = new Map();
+      if (faces) {
+        const order = getPaintOrder(faces.map(({ corners }) => corners.map(corner => corner.clone().applyMatrix4(last.view))), last.isQuick);
+        order.forEach((index, position) => last.orders.set(faces[index].id, 1 + position / order.length));
+      }
+    }
+    groupRef.current?.children.forEach(({ userData, children }) => {
+      if (!userData.faceId || children.length < 2) return;
+      const order = last.orders.get(userData.faceId);
+      children[0].renderOrder = order ?? FACE_ORDER;
+      children[1].renderOrder = order === undefined ? EDGE_ORDER : order + 0.5 / last.orders.size;
+    });
+  }, 0.5); // after the camera has moved, before the picture is drawn
   return null;
 };
 
@@ -1104,6 +1140,20 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     clickEdge: (faceId, edgeIndex, connId, event) => latestHandlersRef.current.clickEdge(faceId, edgeIndex, connId, event)
   }), []);
 
+  const facesGroupRef = useRef<THREE.Group>(null);
+  const sortedFaces = useMemo(() => {
+    const items = layout.items.flatMap(({ face, matrix }) => (face ? [{ face, matrix }] : []));
+    const colors = new Set(items.map(({ face }) => faceColors?.get(face.id) ?? face.def.color));
+    if (![...colors].some(color => normalizeFaceColor(color).transparent)) return null;
+    return items.map(({ face, matrix }) => ({
+      id: face.id,
+      corners: face.def.vertices.map(vertex => {
+        const { x, y, z } = applyMatrix4({ ...vertex, z: 0 }, matrix);
+        return new THREE.Vector3(x, y, z);
+      })
+    }));
+  }, [faceColors, layout.items]);
+
   const handleEmptyPointerMissed = (event: any) => {
     if (event?.button !== 0) return;
     const now = performance.now();
@@ -1155,9 +1205,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
           hasOrbitedRef={hasOrbitedRef}
           rootRotation={(rootId && net.faces[rootId]?.transform.rotation) || 0}
         />
+        <PaintOrder groupRef={facesGroupRef} faces={sortedFaces} />
         <PivotOverlay controlsRef={controlsRef} active={isPanning} />
         <MarkStyleContext.Provider value={markStyle}>
-        <group>
+        <group ref={facesGroupRef}>
             {layout.items.map(item => {
                if (!item.face) return null;
                return (
