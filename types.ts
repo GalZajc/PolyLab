@@ -93,7 +93,7 @@ export interface MagnetVertex {
 
 export type MarkedVertex = MagnetVertex & { color?: string };
 
-export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket' | 'bucketFace' | 'measure';
+export type ToolName = 'select' | 'link' | 'linkNets' | 'rotate' | 'flip' | 'lasso' | 'magnet' | 'bucket' | 'bucketFace' | 'measure' | 'scissors';
 
 /** What the measuring tool measures: between two vertices, two edges, three or four vertices, or two faces. */
 export type MeasureKind = 'distance' | 'edgeAngle' | 'vertexAngle' | 'faceAngle';

@@ -8,7 +8,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - Edit in both 2D and 3D, with linked selection and tool parity across views.
 - Use rotate, link, reflect, lasso, bucket, and four magnet modes for folding and gluing constraints.
 - Link separate nets into one body: they stay apart in 2D and in print, and fold together in 3D.
-- Import meshes, check and repair them, and unfold them into as few nets as can be found, or into more nets that get larger on the page. No net overlaps or touches itself, so each can be cut out.
+- Import meshes, check and repair them, and unfold them into as few nets as can be found, or into more nets that get larger on the page. No net found by the search overlaps or, unless a switch allows it, touches itself, so each can be cut out.
 - Preview advanced magnet constructions with circle/intersection guides in 3D.
 - Customize shortcuts, dark/light themes, and several UI behaviors in Settings.
 - Print selected faces or whole nets with paper layout tools, glue tabs, fit/optimize actions, and SVG export.
@@ -34,7 +34,7 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 
 - `Esc`: return to normal selection / cancel current tool.
 - `R`: rotate selected face component.
-- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well. If the second edge does not fit, the first one stays picked. Nets that would touch or overlap themselves are refused, and new shapes do not snap to such places, unless a setting allows them. With the setting on, a new shape that would touch the net along more edges is laid there without a hinge, and only the hinges added with `L` or `Shift+L` exist.
+- `L`: link two edges. On the two edges of a link between separate nets it joins the nets in 2D as well. If the second edge does not fit, the first one stays picked. If the glued nets, or a placed shape and the net, touch along more edges than one, see below.
 - `Shift+L`: link edges of two nets that stay separate in 2D. The link folds like any other hinge. Edges can be picked in 2D and in 3D. The 3D view keeps showing one body; click the middle of a face of another net in 2D to show that net and pick its edge in 3D.
 - `Alt+L`: show every group of linked nets in its own color.
 - `Alt+B`: show all polygons with the same number of sides in one color, regular or not. Like `Alt+L` it changes no real colors; the same keys end it.
@@ -42,6 +42,7 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 - `Ctrl+U`: rearrange the selected body, or everything, into other nets with the same shape in 3D.
 - `Ctrl+R`: reflect selection.
 - `B`: bucket fill the clicked face and all congruent ones. `Shift+B`: only the clicked face.
+- `X`: scissors. A click cuts a hinge, in 2D or 3D. The button is in the menu under `+`.
 - `D`, `A`, `Shift+A`, `Ctrl+A`: measure distances and angles, see below. Their buttons are in the menu under `+`.
 - `Ctrl+L`: lasso selection.
 - `M`: regular magnet. It keeps the folds that are already made: it turns a single hinge if that is enough, and flat hinges before folded ones.
@@ -64,6 +65,14 @@ All shortcuts are remappable in the Settings menu.
 - `Ctrl+P`: open the print/export dialog.
 
 Files can also be dropped anywhere on the window.
+
+## Nets That Touch Themselves
+
+When gluing makes a net touch itself along more edges, PolyLab asks which of them are cut. A click changes an edge between a cut (dashed) and a hinge (blue), `Enter` confirms and `Esc` cancels. Cuts stay dashed in 2D and in print.
+
+If nothing is cut, the hinges form a ring around a point. Only fold angles that do not tear the net are accepted then, such as the same angle on two hinges in one line. Edges that are apart in 3D cannot both be hinges.
+
+The method is in `utils/cuts.ts`, with its parameters at the top.
 
 ## Magnet for Equal Hinge Angles
 
@@ -132,7 +141,6 @@ Current settings include:
 - Remappable keyboard and mouse shortcuts.
 - Light/dark/custom appearance for menus, 2D canvas, 3D background, and print paper preview. All menus, warnings, the color menu and (on Windows 11) the title bar follow a custom color; `utils/uiColors.ts` derives their shades and readable texts from it.
 - Magnet preview guides toggle.
-- Option to glue nets even where they touch or overlap themselves.
 - Optional background-click tool exit behavior.
 - Option to hide the regular `3/4/5/6` polygon quick buttons.
 - Option to hide the button for the 3D view, which `Shift+Enter` shows and hides as well.

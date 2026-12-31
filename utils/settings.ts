@@ -5,7 +5,6 @@ export interface OtherSettings {
   language: Language;
   showMagnetGuides: boolean;
   marksLikeHinges: boolean; // with one click of the magnet for equal angles; Ctrl+click does the opposite
-  allowsTouchingNets: boolean; // when nets are glued by hand
   searchAllowsTouchingNets: boolean; // the switch in the window of the search
   backgroundClickExitsTool: boolean;
   hideRegularPolygonButtons: boolean;
@@ -28,7 +27,6 @@ export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
   language: 'en',
   showMagnetGuides: true,
   marksLikeHinges: true,
-  allowsTouchingNets: false,
   searchAllowsTouchingNets: false,
   backgroundClickExitsTool: false,
   hideRegularPolygonButtons: false,

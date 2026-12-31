@@ -32,7 +32,7 @@ import { isMeshFile } from './utils/meshFiles';
 import { createSourceFromNet, getBounds, moveFaces, NetSource } from './utils/meshToNet';
 import { distinctColors } from './utils/colors';
 import { getEdgesAtOneVertex, getEdgesToMeet, getHingeEdges } from './utils/magnetOptions';
-import { doesJointTouch } from './utils/touching';
+import { askForCuts, CutQuestion, isTorn, toggleCut } from './utils/cuts';
 import { loadTutorialState } from './utils/tutorialState';
 import { Cuboid, Calculator } from 'lucide-react';
 
@@ -342,6 +342,8 @@ const App: React.FC = () => {
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
   const [colorView, setColorView] = useState<'nets' | 'sides' | null>(null); // colors shown instead of the real ones
   const [showsHinges, setShowsHinges] = useState(false); // all hinges blink, whatever tool is used
+  const [askedCuts, setAskedCuts] = useState<CutQuestion | null>(null);
+  const cutQuestion = askedCuts?.net === net ? askedCuts : null; // anything else that changes the net ends the question
   const showNetGroups = colorView === 'nets';
   const groupColorIndexRef = useRef(new Map<string, number>());
 
@@ -606,9 +608,9 @@ const App: React.FC = () => {
     }
 
     // Missing an edge does not end the tool, unless a click elsewhere is set to do that.
-    if ((isLinking || (activeTool === 'magnet' && magnetMode === 'equal')) && (linkSource || !otherSettings.backgroundClickExitsTool)) return;
+    if ((isLinking || activeTool === 'scissors' || (activeTool === 'magnet' && magnetMode === 'equal')) && (linkSource || !otherSettings.backgroundClickExitsTool)) return;
 
-    if (isLinking || activeTool === 'lasso' || activeTool === 'magnet') {
+    if (isLinking || activeTool === 'scissors' || activeTool === 'lasso' || activeTool === 'magnet') {
       handleSelectFaceNormally(faceId, multi, true);
       return;
     }
@@ -665,14 +667,48 @@ const App: React.FC = () => {
       }
   };
 
-  const handleAddFaces = (faces: PlacedFace[], conns: Connection[]) => {
+  /** Joins two nets that lie at their places in `apart`. Where they touch along more edges, it first asks which are cut. */
+  const glueNets = (apart: PolyNet, joint: Connection) => {
+    const question = askForCuts(net, apart, joint);
+    if (question) {
+      setAskedCuts(question);
+      setNet(question.net);
+    } else {
+      pushHistory({ ...apart, connections: [...apart.connections, joint] });
+    }
+  };
+
+  const changeCut = (index: number) => {
+    if (!cutQuestion) return;
+    const question = toggleCut(cutQuestion, index);
+    setAskedCuts(question);
+    setNet(question.net);
+  };
+
+  const finishCuts = (isConfirmed: boolean) => {
+    if (!cutQuestion) return;
+    setAskedCuts(null);
+    if (isConfirmed) pushHistory(cutQuestion.net);
+    else setNet(cutQuestion.before);
+  };
+
+  /** Fold angles that would tear the net apart are refused with a message. */
+  const refusesFold = (folded: PolyNet) => {
+    if (!isTorn(folded)) return false;
+    setMessage(t('The net would tear at this angle, because the hinge is in a ring of faces without a cut. Cut one of its edges with the scissors ({shortcut}).', { shortcut: formatShortcut(shortcuts.scissorsTool) }));
+    return true;
+  };
+
+  const handleAddFaces = (faces: PlacedFace[], conns: Connection[], joint: Connection | null) => {
     const newFaces = { ...net.faces };
     faces.forEach(f => newFaces[f.id] = f);
     const newConns = [...net.connections, ...conns];
     if (faces[0]) {
       setActive3DNetRoot(faces[0].id);
     }
-    pushHistory({ ...net, faces: newFaces, connections: newConns }, selectedFaceIds, selectedConnIds);
+    const placed = { ...net, faces: newFaces, connections: newConns };
+    if (joint) glueNets(placed, joint);
+    else pushHistory(placed);
   };
 
   const activateShapePlacement = useCallback((shape: ShapeType) => {
@@ -860,29 +896,30 @@ const App: React.FC = () => {
     });
   }, [net, selectedFaceIds]);
 
+  /** Takes hinges out. The nets stay where they are, so a cut remains between them. */
+  const cutHinges = (ids: Set<string>): PolyNet => {
+    const faces = { ...net.faces };
+    const connections = net.connections.filter(({ id, faceAId, faceBId }) => {
+      if (!ids.has(id)) return true;
+      const child = faces[faceBId]?.parentId === faceAId ? faceBId : faces[faceAId]?.parentId === faceBId ? faceAId : null;
+      if (child) faces[child] = { ...faces[child], parentId: null, parentEdgeIndex: null, myEdgeIndex: null };
+      return false;
+    });
+    return { faces, connections };
+  };
+
+  const handleScissors = (id: string) => {
+    const conn = net.connections.find(other => other.id === id);
+    if (!conn) return;
+    setLastMagnetAction(null);
+    setActive3DNetRoot(conn.faceAId);
+    pushHistory(cutHinges(new Set([id])), selectedFaceIds, new Set([...selectedConnIds].filter(other => other !== id)));
+  };
+
   const handleDelete = () => {
     setLastMagnetAction(null);
     if (selectedFaceIds.size === 0 && selectedConnIds.size === 0) return;
-    let newFaces = { ...net.faces } as Record<string, PlacedFace>;
-    let newConns = [...net.connections];
-
-    // Delete Connections
-    if (selectedConnIds.size > 0) {
-      newConns = newConns.filter(c => {
-        if (selectedConnIds.has(c.id)) {
-          // Detach logic
-          const faceA = newFaces[c.faceAId] as PlacedFace | undefined;
-          const faceB = newFaces[c.faceBId] as PlacedFace | undefined;
-          if (faceB && faceB.parentId === c.faceAId) {
-             newFaces[c.faceBId] = { ...faceB, parentId: null, parentEdgeIndex: null, myEdgeIndex: null };
-          } else if (faceA && faceA.parentId === c.faceBId) {
-             newFaces[c.faceAId] = { ...faceA, parentId: null, parentEdgeIndex: null, myEdgeIndex: null };
-          }
-          return false; 
-        }
-        return true;
-      });
-    }
+    let { faces: newFaces, connections: newConns } = cutHinges(selectedConnIds);
 
     // Delete Faces
     if (selectedFaceIds.size > 0) {
@@ -1045,7 +1082,8 @@ const App: React.FC = () => {
   const handleFoldChange = (val: number, exact: string | null = null) => {
     setLastMagnetAction(null);
     if (selectedConnIds.size === 0) return;
-    setNet(withFoldAngle(val, exact));
+    const folded = withFoldAngle(val, exact);
+    if (!refusesFold(folded)) setNet(folded);
   };
 
   /** Several edges can have different angles. The shown one, of the first edge, is then given to all of them. */
@@ -1053,7 +1091,8 @@ const App: React.FC = () => {
     const shown = displayedConnection;
     if (!shown || net.connections.every(conn => !selectedConnIds.has(conn.id) || conn.foldAngle === shown.foldAngle)) return;
     setLastMagnetAction(null);
-    setNet({ ...net, connections: net.connections.map(conn => (selectedConnIds.has(conn.id) ? { ...conn, foldAngle: shown.foldAngle, exactAngle: shown.exactAngle } : conn)) });
+    const folded = { ...net, connections: net.connections.map(conn => (selectedConnIds.has(conn.id) ? { ...conn, foldAngle: shown.foldAngle, exactAngle: shown.exactAngle } : conn)) };
+    if (!refusesFold(folded)) setNet(folded);
   };
 
   const handleFoldCommit = () => pushHistory(net);
@@ -1119,13 +1158,8 @@ const App: React.FC = () => {
         faceBId: faceAId, edgeBIndex: edgeAIdx, ...(gluesLink ? { foldAngle: linked!.foldAngle, exactAngle: linked!.exactAngle } : { foldAngle: 0 })
      };
      newFaces[faceAId] = { ...newFaces[faceAId], parentId: faceBId, parentEdgeIndex: edgeBIdx, myEdgeIndex: edgeAIdx };
-     const gluedNet: PolyNet = { faces: newFaces, connections: [...net.connections.filter(conn => !gluesLink || conn !== linked), newConn] };
-     if (!otherSettings.allowsTouchingNets && doesJointTouch(gluedNet, newConn)) {
-       setMessage(t('The net would touch or overlap itself there. {shortcut} links the two edges and leaves the nets separate in 2D. A setting allows such nets.', { shortcut: formatShortcut(shortcuts.linkNetsTool) }));
-       return false;
-     }
      setActive3DNetRoot(faceAId);
-     pushHistory(gluedNet);
+     glueNets({ faces: newFaces, connections: net.connections.filter(conn => !gluesLink || conn !== linked) }, newConn);
      return true;
   };
   
@@ -1367,6 +1401,7 @@ const App: React.FC = () => {
     }
 
     const nextNet = applyMagnetUpdates(baseNet, result.updates);
+    if (refusesFold(nextNet)) return false;
     const alternateCandidate = preview?.candidates.find(candidate => getMagnetResultSignature(candidate.updates) !== getMagnetResultSignature(result.updates));
 
     pushHistory(nextNet, new Set(), new Set());
@@ -1381,6 +1416,10 @@ const App: React.FC = () => {
 
   const applyEqualAngles = useCallback((baseNet: PolyNet, candidates: EqualAnglePreview['candidates'], index: number, save: (net: PolyNet) => void) => {
     const nextNet = applyMagnetUpdates(baseNet, candidates[index].updates);
+    if (refusesFold(nextNet)) {
+      clearMagnetSelection();
+      return;
+    }
     save(nextNet);
     clearMagnetSelection();
     setLastMagnetAction({ baseNet, primaryUpdates: candidates[index].updates, equalAngles: { net: nextNet, candidates, index } });
@@ -1413,6 +1452,7 @@ const App: React.FC = () => {
     if (equalAngleResult) showOtherEqualAngleShape(1);
     if (!lastMagnetAction?.alternateUpdates) return;
     const nextNet = applyMagnetUpdates(lastMagnetAction.baseNet, lastMagnetAction.alternateUpdates);
+    if (refusesFold(nextNet)) return;
     pushHistory(nextNet, new Set(), new Set());
     if (!lastMagnetAction.primaryUpdates) {
       setLastMagnetAction(null);
@@ -1779,6 +1819,11 @@ const App: React.FC = () => {
         setShowsHinges(prev => !prev);
         return;
       }
+      if (matchesShortcut(e, shortcuts.scissorsTool)) {
+        e.preventDefault();
+        activateTool('scissors');
+        return;
+      }
       const measureAction = MEASURE_ACTIONS.find(([action]) => matchesShortcut(e, shortcuts[action]));
       if (measureAction) {
         e.preventDefault();
@@ -1966,6 +2011,24 @@ const App: React.FC = () => {
     get3DRootId
   ]);
 
+  // Nothing else reacts to keys until it is settled where the net is cut.
+  const finishCutsRef = useRef(finishCuts);
+  finishCutsRef.current = finishCuts;
+  const asksForCuts = !!cutQuestion;
+  useEffect(() => {
+    if (!asksForCuts) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (matchesShortcut(event, shortcuts.fullScreen)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (event.key === 'Enter') finishCutsRef.current(true);
+      else if (matchesShortcut(event, shortcuts.cancel) || matchesShortcut(event, shortcuts.undo)) finishCutsRef.current(false);
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [asksForCuts, shortcuts.cancel, shortcuts.fullScreen, shortcuts.undo]);
+
   // Works in every menu too, unlike the shortcuts above.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -2004,6 +2067,7 @@ const App: React.FC = () => {
   }, [equalAnglePicks, magnetMode, selectedMagnetEdges, selectedMagnetTargetEdges]);
   const hingeEdges = useMemo(() => (showsHinges ? getHingeEdges(net) : null), [net, showsHinges]);
   const magnetOptions = useMemo(() => {
+    if (activeTool === 'scissors') return getHingeEdges(net);
     if (activeTool !== 'magnet' || picksMagnetVertices) return null;
     if (magnetMode === 'regular') return selectedMagnetEdges.length < 2 ? getEdgesAtOneVertex(net, selectedMagnetEdges[0]) : null;
     if (magnetMode === 'equal') {
@@ -2094,6 +2158,7 @@ const App: React.FC = () => {
 
   return (
     <div className={`flex h-screen w-screen overflow-clip font-sans ${uiTheme === 'dark' ? 'ui-theme-dark bg-[var(--ui-panel)] text-[color:var(--ui-text)]' : 'bg-white text-gray-800'}`}>
+      <div className="contents" inert={asksForCuts}>
       <Toolbar 
         activeShape={activeShape}
         onSelectShape={(t) => {
@@ -2147,6 +2212,7 @@ const App: React.FC = () => {
         onOtherSettingChange={handleOtherSettingChange}
         onStartTutorial={() => setShowTutorial(true)}
       />
+      </div>
       
       <div className="min-w-0 flex-1 flex flex-col relative">
         {!otherSettings.hide3DButton && <div className={`absolute top-4 right-4 z-20 flex gap-2 ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
@@ -2165,8 +2231,9 @@ const App: React.FC = () => {
              </button>
         </div>}
 
-        {activeTool !== 'select' && (
+        {(activeTool !== 'select' || cutQuestion) && (
           <div className="absolute top-4 left-4 z-20 bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium pointer-events-none">
+             {cutQuestion ? t('Where is it cut? A click changes an edge between a cut (dashed) and a hinge (blue). Enter confirms, Esc cancels') : <>
              {isLinking && linkSource && t('Select the second edge. A click in the middle of another face shows its net in 3D')}
              {activeTool === 'link' && !linkSource && t('Select Source Edge, then Target Edge')}
              {activeTool === 'linkNets' && !linkSource && t('Select an edge on each net: they join in 3D and stay separate in 2D')}
@@ -2177,6 +2244,8 @@ const App: React.FC = () => {
              {activeTool === 'bucket' && t('Click a face to recolor all congruent faces')}
              {activeTool === 'bucketFace' && t('Click a face to recolor only this one')}
              {activeTool === 'measure' && measureInstruction}
+             {activeTool === 'scissors' && t('Click a hinge to cut it')}
+             </>}
           </div>
         )}
 
@@ -2212,7 +2281,7 @@ const App: React.FC = () => {
               selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices2D : displayedMagnetVertices}
               picksMagnetVertices={picksMagnetVertices}
               magnetOptions={magnetOptions} hingeEdges={hingeEdges}
-              allowsTouchingNets={otherSettings.allowsTouchingNets}
+              cutQuestion={cutQuestion} onChangeCut={changeCut} onCutHinge={handleScissors}
               measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pickForMeasuring}
               backgroundClickExitsTool={otherSettings.backgroundClickExitsTool}
               onEmptyShortcut={handleEmptySpaceShortcut}
@@ -2244,7 +2313,7 @@ const App: React.FC = () => {
               >
                   <div className={`w-0.5 h-4 rounded transition-colors ${uiTheme === 'dark' ? 'bg-slate-300 group-hover:bg-white' : 'bg-gray-400 group-hover:bg-white'}`} />
               </div>
-              <div style={{ flex: 1 }} className="relative h-full min-w-0">
+              <div style={{ flex: 1 }} className="relative h-full min-w-0" inert={asksForCuts}>
                   <Viewer3D 
                     net={visibleNet}
                     selectedConnIds={selectedConnIds}
@@ -2257,6 +2326,7 @@ const App: React.FC = () => {
                     selectedMagnetVertices={activeTool === 'measure' ? measureMarks.vertices3D : displayedMagnetVertices}
                     picksMagnetVertices={picksMagnetVertices}
                     magnetOptions={magnetOptions} hingeEdges={hingeEdges}
+                    onCutHinge={handleScissors}
                     measureKind={measureKind} measurePicks={measurePicks} onMeasurePick={pick => pickForMeasuring({ ...pick, isFrom3D: true })}
                     linkSource={linkSource}
                     onPickLinkEdge={edge => handlePickLinkEdge(edge, true)}

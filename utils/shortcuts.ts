@@ -26,6 +26,7 @@ export type ShortcutAction =
   | 'bucketFaceTool'
   | 'lassoTool'
   | 'reflectTool'
+  | 'scissorsTool'
   | 'distanceTool'
   | 'edgeAngleTool'
   | 'vertexAngleTool'
@@ -72,6 +73,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, ShortcutDefinition> = {
   bucketFaceTool: { key: 'b', shift: true },
   lassoTool: { key: 'l', ctrlOrMeta: true },
   reflectTool: { key: 'r', ctrlOrMeta: true },
+  scissorsTool: { key: 'x' },
   distanceTool: { key: 'd' },
   edgeAngleTool: { key: 'a' },
   vertexAngleTool: { key: 'a', shift: true },
@@ -109,6 +111,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, TextKey> = {
   bucketFaceTool: 'Bucket Tool: One Face',
   lassoTool: 'Lasso Tool',
   reflectTool: 'Reflect Tool',
+  scissorsTool: 'Scissors: Cut A Hinge',
   distanceTool: 'Measure Distance',
   edgeAngleTool: 'Measure Angle: 2 Edges',
   vertexAngleTool: 'Measure Angle: 3 or 4 Vertices',

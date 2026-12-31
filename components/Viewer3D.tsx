@@ -52,6 +52,7 @@ interface Viewer3DProps {
   onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
   /** The edge picked first with a link tool, in this view or in 2D. */
   linkSource?: { faceId: string; edgeIndex: number } | null;
+  onCutHinge: (connectionId: string) => void;
   onPickLinkEdge?: (edge: { faceId: string; edgeIndex: number }) => void;
   onMagnetSelectVertex?: (faceId: string, vertexIdx: number) => void;
   measureKind: MeasureKind;
@@ -440,7 +441,8 @@ const EdgeMesh = React.memo<{
   // The edge is easy to pick, as if it were a thicker tube.
   const pick = useCallback(function (this: THREE.Object3D, raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
     const point = new THREE.Vector3();
-    const offset = Math.sqrt(raycaster.ray.distanceSqToSegment(curve.v1, curve.v2, point));
+    // Rounding can make the square negative when the ray goes exactly through the edge.
+    const offset = Math.sqrt(Math.max(0, raycaster.ray.distanceSqToSegment(curve.v1, curve.v2, point)));
     const depth = point.distanceTo(raycaster.ray.origin);
     const radius = EDGE_PICK_RADIUS * Math.min(1, depth / CLOSE_PICK);
     if (offset <= radius) hits.push({ distance: depth - Math.sqrt(radius ** 2 - offset ** 2), point, object: this });
@@ -747,7 +749,7 @@ function getSurfaceCentroid(items: ReturnType<typeof compute3DLayout>['items']):
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
   net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
   onClearSelection, measureKind, measurePicks, onMeasurePick,
-  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, magnetOptions, hingeEdges, linkSource, onPickLinkEdge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
+  activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, magnetOptions, hingeEdges, linkSource, onPickLinkEdge, onCutHinge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
   hoveredFaceId, setHoveredFaceId, hoveredEdge, setHoveredEdge,
   backgroundTheme = 'dark', customBackgroundColor, faceColors, fitRequest,
@@ -1183,6 +1185,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       if (!wasPannedRef.current) onRequestPivotFace?.(faceId);
     },
     hoverEdge: (edge: { faceId: string; edgeIndex: number } | null) => {
+      if (edge && activeTool === 'scissors' && !getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex)) return;
       if (!picksMagnetVertices && !(isMeasuring && measureKind === 'faceAngle')) setHoveredEdge?.(edge);
     },
     clickEdge: (faceId: string, edgeIndex: number, connId: string | undefined, event: any) => {
@@ -1190,6 +1193,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       event.stopPropagation();
       if (activeTool === 'magnet' && onMagnetSelect) {
         onMagnetSelect(faceId, edgeIndex, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
+      } else if (activeTool === 'scissors') {
+        if (connId) onCutHinge(connId);
       } else if (isLinking) {
         onPickLinkEdge?.({ faceId, edgeIndex });
       } else if (isMeasuring) {

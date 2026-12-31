@@ -1,0 +1,188 @@
+// Nets that touch themselves: where two edges lie on each other, they are either one hinge or a cut.
+// A cut needs no data of its own: it is a place where two edges without a hinge lie on each other.
+import { Connection, MagnetEdge, Point2D, PolyNet } from '../types';
+import { applyMatrix4, compute3DLayout, createTransform2D, getConnectionForFaceEdge, getEdgeWorldPoints, getPlanarComponent, length3, normalize3, sub3, cross3, dot3, Mat4 } from './math';
+
+const SAME_PLACE = 1e-2;    // largest distance between edges that lie on each other; an ordinary edge is 60 long
+const SAME_ANGLE = 1e-2;    // degrees
+const SHORTEST_CUT = 0.5;   // edges that share less of their length only meet at a corner
+
+export interface EdgePair {
+  a: MagnetEdge;
+  b: MagnetEdge;
+}
+
+export type Segment2D = [Point2D, Point2D];
+
+/** Two nets that are being glued where they touch along several edges, and the hinge chosen for each of those (null is a cut). */
+export interface CutQuestion {
+  before: PolyNet;
+  /** Both nets at their places, not glued yet. */
+  apart: PolyNet;
+  pairs: EdgePair[];
+  joints: (Connection | null)[];
+  /** `apart` with the hinges. */
+  net: PolyNet;
+}
+
+const createId = () => Math.random().toString(36).slice(2, 11);
+
+const getEdge = (net: PolyNet, { faceId, edgeIndex }: MagnetEdge): Segment2D => {
+  const { def, transform } = net.faces[faceId];
+  return getEdgeWorldPoints(def.vertices, createTransform2D(transform.x, transform.y, transform.rotation), edgeIndex);
+};
+
+const isNear = (p: Point2D, q: Point2D) => Math.hypot(p.x - q.x, p.y - q.y) < SAME_PLACE;
+
+/** All pairs of whole edges along which the two sides of `joint` touch, the joint first. */
+function getTouchingPairs(apart: PolyNet, joint: Connection): EdgePair[] {
+  const freeEdges = (faceId: string) => [...getPlanarComponent(apart, faceId)].flatMap(id => (
+    apart.faces[id].def.vertices.map((_, edgeIndex) => ({ faceId: id, edgeIndex }))
+  )).filter(edge => !getConnectionForFaceEdge(apart, edge.faceId, edge.edgeIndex)).map(edge => ({ edge, ends: getEdge(apart, edge) }));
+  const pairs: EdgePair[] = [{ a: { faceId: joint.faceAId, edgeIndex: joint.edgeAIndex }, b: { faceId: joint.faceBId, edgeIndex: joint.edgeBIndex } }];
+  const isSame = (e: MagnetEdge, f: MagnetEdge) => e.faceId === f.faceId && e.edgeIndex === f.edgeIndex;
+  const others = freeEdges(joint.faceBId);
+  freeEdges(joint.faceAId).forEach(({ edge, ends: [p, q] }) => {
+    if (pairs.some(({ a }) => isSame(a, edge))) return;
+    const partner = others.find(other => isNear(p, other.ends[1]) && isNear(q, other.ends[0]) && !pairs.some(({ b }) => isSame(b, other.edge)));
+    if (partner) pairs.push({ a: edge, b: partner.edge });
+  });
+  return pairs;
+}
+
+const withJoints = (question: Omit<CutQuestion, 'net'>): CutQuestion => ({
+  ...question,
+  net: { ...question.apart, connections: [...question.apart.connections, ...question.joints.filter(joint => joint !== null)] }
+});
+
+/** Asked when the nets that `joint` glues touch along more edges than one. Only the edge that was picked is a hinge at first. */
+export function askForCuts(before: PolyNet, apart: PolyNet, joint: Connection): CutQuestion | null {
+  const pairs = getTouchingPairs(apart, joint);
+  return pairs.length > 1 ? withJoints({ before, apart, pairs, joints: pairs.map((_, index) => (index === 0 ? joint : null)) }) : null;
+}
+
+/** The fold angle of a hinge between two edges that already meet in 3D, otherwise null. */
+function getClosingAngle(net: PolyNet, matrices: Record<string, Mat4>, { a, b }: EdgePair): number | null {
+  const [ma, mb] = [matrices[a.faceId], matrices[b.faceId]];
+  if (!ma || !mb) return null;
+  const [[startA, endA], [startB, endB]] = [[a, ma], [b, mb]].map(([edge, matrix]) => {
+    const { faceId, edgeIndex } = edge as MagnetEdge;
+    const { vertices } = net.faces[faceId].def;
+    return [vertices[edgeIndex], vertices[(edgeIndex + 1) % vertices.length]].map(({ x, y }) => applyMatrix4({ x, y, z: 0 }, matrix as Mat4));
+  });
+  if (length3(sub3(startA, endB)) > SAME_PLACE || length3(sub3(endA, startB)) > SAME_PLACE) return null;
+  const [normalA, normalB] = [ma, mb].map(m => ({ x: m[2], y: m[6], z: m[10] }));
+  const angle = Math.atan2(dot3(cross3(normalA, normalB), normalize3(sub3(endA, startA))), dot3(normalA, normalB)) * 180 / Math.PI;
+  return Math.abs(angle) < SAME_ANGLE ? 0 : angle;
+}
+
+/** Turns a cut into a hinge or back. One hinge always stays, because otherwise the nets would not be glued. */
+export function toggleCut(question: CutQuestion, index: number): CutQuestion {
+  const joints = [...question.joints];
+  if (joints[index]) {
+    if (joints.filter(Boolean).length === 1) return question;
+    joints[index] = null;
+    return withJoints({ ...question, joints });
+  }
+  const pair = question.pairs[index];
+  const angle = getClosingAngle(question.net, compute3DLayout(question.net, pair.a.faceId).matrices, pair);
+  // Edges that are apart in 3D cannot both be hinges, so the clicked one replaces the others.
+  if (angle === null) joints.fill(null);
+  joints[index] = { id: createId(), faceAId: pair.a.faceId, edgeAIndex: pair.a.edgeIndex, faceBId: pair.b.faceId, edgeBIndex: pair.b.edgeIndex, foldAngle: angle ?? 0 };
+  return withJoints({ ...question, joints });
+}
+
+let closedHingesOf: { connections: Connection[]; ids: Set<string> } | null = null;
+
+/** Hinges in a ring of faces, such as those around a point where nothing is cut. They cannot turn one by one. */
+export function getClosedHinges(net: PolyNet): Set<string> {
+  if (closedHingesOf?.connections === net.connections) return closedHingesOf.ids;
+  // A hinge is not in a ring exactly when no path leads around it (Tarjan's bridges, without recursion).
+  const byFace = new Map<string, Connection[]>(Object.keys(net.faces).map(id => [id, []]));
+  const connections = net.connections.filter(conn => byFace.has(conn.faceAId) && byFace.has(conn.faceBId));
+  connections.forEach(conn => { byFace.get(conn.faceAId)!.push(conn); byFace.get(conn.faceBId)!.push(conn); });
+  const ids = new Set(connections.map(({ id }) => id));
+  const order = new Map<string, number>();
+  const low = new Map<string, number>();
+  byFace.forEach((_, root) => {
+    if (order.has(root)) return;
+    const stack: { face: string; from: Connection | null; next: number }[] = [{ face: root, from: null, next: 0 }];
+    order.set(root, order.size);
+    low.set(root, order.get(root)!);
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const conn = byFace.get(top.face)![top.next];
+      top.next += 1;
+      if (conn) {
+        if (conn === top.from) continue;
+        const face = conn.faceAId === top.face ? conn.faceBId : conn.faceAId;
+        if (order.has(face)) {
+          low.set(top.face, Math.min(low.get(top.face)!, order.get(face)!));
+        } else {
+          order.set(face, order.size);
+          low.set(face, order.get(face)!);
+          stack.push({ face, from: conn, next: 0 });
+        }
+        continue;
+      }
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      if (!parent) continue;
+      low.set(parent.face, Math.min(low.get(parent.face)!, low.get(top.face)!));
+      if (low.get(top.face)! > order.get(parent.face)!) ids.delete(top.from!.id);
+    }
+  });
+  closedHingesOf = { connections: net.connections, ids };
+  return ids;
+}
+
+/** Whether the fold angles would tear the net at a ring of faces. */
+export function isTorn(net: PolyNet): boolean {
+  const ids = getClosedHinges(net);
+  if (ids.size === 0) return false;
+  const layouts: Record<string, Mat4>[] = [];
+  return net.connections.some(conn => {
+    if (!ids.has(conn.id)) return false;
+    let matrices = layouts.find(layout => layout[conn.faceAId]);
+    if (!matrices) layouts.push(matrices = compute3DLayout(net, conn.faceAId).matrices);
+    const angle = getClosingAngle(net, matrices, { a: { faceId: conn.faceAId, edgeIndex: conn.edgeAIndex }, b: { faceId: conn.faceBId, edgeIndex: conn.edgeBIndex } });
+    if (angle === null) return true;
+    const difference = Math.abs(angle - (conn.foldAngle || 0)) % 360;
+    return Math.min(difference, 360 - difference) > SAME_ANGLE;
+  });
+}
+
+/** Where edges of different polygons lie on each other from opposite sides, also with only a part of their length. */
+export function findCuts(edges: { polygon: number; ends: Segment2D }[]): Segment2D[] {
+  const sorted = edges.map(({ polygon, ends: [p, q] }) => ({
+    polygon, p, q, length: Math.hypot(q.x - p.x, q.y - p.y),
+    minX: Math.min(p.x, q.x) - SAME_PLACE, maxX: Math.max(p.x, q.x), minY: Math.min(p.y, q.y) - SAME_PLACE, maxY: Math.max(p.y, q.y)
+  })).sort((a, b) => a.minX - b.minX);
+  const cuts: Segment2D[] = [];
+  sorted.forEach((a, index) => {
+    const [ux, uy] = [(a.q.x - a.p.x) / a.length, (a.q.y - a.p.y) / a.length];
+    for (let i = index + 1; i < sorted.length && sorted[i].minX <= a.maxX; i += 1) {
+      const b = sorted[i];
+      if (b.minY > a.maxY || a.minY > b.maxY || a.polygon === b.polygon) continue;
+      const [start, end] = [b.q, b.p].map(({ x, y }) => ({ along: (x - a.p.x) * ux + (y - a.p.y) * uy, aside: Math.abs((y - a.p.y) * ux - (x - a.p.x) * uy) }));
+      if (start.aside > SAME_PLACE || end.aside > SAME_PLACE) continue;
+      const [from, to] = [Math.max(0, start.along), Math.min(a.length, end.along)];
+      if (to - from > Math.min(SHORTEST_CUT, a.length / 2, b.length / 2)) {
+        cuts.push([{ x: a.p.x + ux * from, y: a.p.y + uy * from }, { x: a.p.x + ux * to, y: a.p.y + uy * to }]);
+      }
+    }
+  });
+  return cuts;
+}
+
+/** Edges that a hinge does not join on the canvas. */
+export const getUnhingedEdges = (net: PolyNet, faceIds: string[]): MagnetEdge[] => faceIds.flatMap(faceId => (
+  net.faces[faceId].def.vertices.map((_, edgeIndex) => ({ faceId, edgeIndex }))
+)).filter(edge => { const conn = getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex); return !conn || conn.separate; });
+
+/** All cuts on the canvas. */
+export function getNetCuts(net: PolyNet): Segment2D[] {
+  const faceIds = Object.keys(net.faces);
+  const polygonOf = new Map(faceIds.map((id, index) => [id, index]));
+  return findCuts(getUnhingedEdges(net, faceIds).map(edge => ({ polygon: polygonOf.get(edge.faceId)!, ends: getEdge(net, edge) })));
+}

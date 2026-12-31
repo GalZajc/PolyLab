@@ -4,6 +4,7 @@ import { X, Printer, FileDown, LayoutGrid, Maximize, RotateCw } from 'lucide-rea
 import { PolyNet, Point2D, PlacedFace } from '../types';
 import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getAllComponents, getConnectionForFaceEdge, getEdgeWorldPoints, getPlanarComponent, isPointInPolygon } from '../utils/math';
 import type { PackPiece, PackResult } from '../utils/packing';
+import { findCuts, getUnhingedEdges } from '../utils/cuts';
 import { startPacking } from '../utils/unfoldSearch';
 import { createPrintPage } from '../utils/printPage';
 import { t } from '../utils/i18n';
@@ -24,6 +25,7 @@ const PAPER_SIZES = {
     'Letter': { width: 215.9, height: 279.4 }
 };
 
+const CUT_DASH = 1.5; // mm
 const PIECE_GAP = 1; // mm between arranged nets, measured from their glue tabs
 
 interface TabRef {
@@ -350,6 +352,16 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
       return { faces: faces.map(face => ({ ...move(face), color: face.color })), tabs: tabs.map(move) };
   };
   const geometry = useMemo(() => createGeometry(edgeLength), [facesToPrint, net, pieceOf, chosenTabs, arrangement, tabAngle, tabHeightCm, edgeLength]);
+
+  // Where a net touches itself, dashes tell a cut from the full line of a hinge.
+  const cuts = useMemo(() => {
+      const indexOf = new Map(facesToPrint.map((face, index) => [face.id, index]));
+      return findCuts(getUnhingedEdges(net, facesToPrint.map(face => face.id)).map(({ faceId, edgeIndex }) => {
+          const polygon = indexOf.get(faceId)!;
+          const { points } = geometry.faces[polygon];
+          return { polygon, ends: [points[edgeIndex], points[(edgeIndex + 1) % points.length]] };
+      }));
+  }, [geometry, facesToPrint, net]);
 
   // The nets are packed again whenever the paper or the tabs change while they are arranged.
   useEffect(() => {
@@ -729,6 +741,13 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                                  stroke="black"
                                  strokeWidth={strokeWidth}
                               />
+                          ))}
+
+                          {cuts.map(([p, q], i) => (
+                              <React.Fragment key={`cut-${i}`}>
+                                  <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="white" strokeWidth={2 * strokeWidth} />
+                                  <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="black" strokeWidth={strokeWidth} strokeDasharray={`${CUT_DASH / scaleK} ${CUT_DASH / scaleK}`} />
+                              </React.Fragment>
                           ))}
                        </g>
                     </svg>

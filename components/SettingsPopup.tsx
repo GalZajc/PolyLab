@@ -20,7 +20,6 @@ const LANGUAGES = [['sl', 'Slovenščina'], ['en', 'English']] as const;
 const SWITCHES = [
   ['showMagnetGuides', 'Show Magnet Circles Preview And Require Enter'],
   ['marksLikeHinges', 'Equal-Angle Magnet: A Click Marks All Hinges Of The Same Kind'],
-  ['allowsTouchingNets', 'Glue Nets Even Where They Touch Or Overlap Themselves'],
   ['backgroundClickExitsTool', 'Background Click Exits Active Tool'],
   ['hideRegularPolygonButtons', 'Hide Regular 3/4/5/6-Gon Buttons'],
   ['hide3DButton', 'Hide The Button For The 3D View'],

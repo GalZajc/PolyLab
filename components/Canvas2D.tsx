@@ -9,11 +9,11 @@ import {
 import { ShortcutDefinition, shortcutFromMouseEvent } from '../utils/shortcuts';
 import { getMeasureLines, picksVertices as measuresVertices, placeInNet } from '../utils/measure';
 import { HINGE_COLOR, MEASURE_COLOR } from '../utils/colors';
-import { doesJointTouch } from '../utils/touching';
+import { CutQuestion, getNetCuts } from '../utils/cuts';
 
 interface Canvas2DProps {
   net: PolyNet;
-  onAddFaces: (faces: PlacedFace[], connections: Connection[]) => void;
+  onAddFaces: (faces: PlacedFace[], connections: Connection[], joint: Connection | null) => void;
   onSelectConnection: (connId: string | null, multi: boolean) => void;
   selectedConnectionIds: Set<string>;
   activeShape: ShapeType | null;
@@ -44,7 +44,10 @@ interface Canvas2DProps {
   magnetOptions: MagnetEdge[] | null;
   /** All hinges, while they are shown. */
   hingeEdges: MagnetEdge[] | null;
-  allowsTouchingNets: boolean;
+  /** While it is being chosen which edges are cut, clicks do nothing else. */
+  cutQuestion: CutQuestion | null;
+  onChangeCut: (index: number) => void;
+  onCutHinge: (connectionId: string) => void;
   measureKind: MeasureKind;
   measurePicks: MeasurePick[];
   onMeasurePick: (pick: MeasurePick) => void;
@@ -72,6 +75,9 @@ const EDGE_HOVER_DISTANCE = 10; // px
 const VERTEX_CLICK_DISTANCE = 14; // px
 const EDGE_SHARE_OF_FACE = 0.35; // inside a face the link tools take only this part of the way to its middle as the edge
 const SAME_PLACE = 1e-3; // between edges that lie on each other
+const CUT_WIDTH = 1.5; // of cuts, relative to ordinary edges
+const CUT_BASE_WIDTH = 3;
+const CUT_DASHES = '6 4'; // px
 const OPTION_WIDTH = 0.57; // of the edges that a magnet can use, relative to marked ones
 const OPTION_OUTLINE = 1.4; // px
 const MIN_ZOOM = 0.02;
@@ -112,7 +118,6 @@ interface Snap {
   parentEdgeIdx: number;
   childEdgeIdx: number;
   templateFaceIdx: number; // Which face in the template is being snapped
-  isLoose?: boolean; // lies there without a hinge, because the net would touch itself: its hinge has to be chosen with the glue tool
 }
 
 interface EdgeMark {
@@ -158,7 +163,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   net, onAddFaces, onSelectConnection, selectedConnectionIds, 
   activeShape, activeTemplate, faceColorOverrides, selectedFaceIds, onSelectionChange, onMoveFaces, onRotateFaces,
   activeTool, linkSource, onPickLinkEdge, onFlipSelection, onBucketPickFace, onMagnetSelect, onMagnetSelectVertex, onRequestSelectTool, onRequestPivotFace, onShowFaceIn3D, selectedMagnetEdges, selectedMagnetVertices,
-  picksMagnetVertices = false, magnetOptions, hingeEdges, allowsTouchingNets, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
+  picksMagnetVertices = false, magnetOptions, hingeEdges, cutQuestion, onChangeCut, onCutHinge, measureKind, measurePicks, onMeasurePick, backgroundClickExitsTool = false, onEmptyShortcut,
   hoveredEdge, setHoveredEdge, hoveredFaceId, setHoveredFaceId,
   theme = 'light', customBackgroundColor, groupColors, fitRequest, edgeWidth, edgeMarkWidth, vertexMarkRadius
 }) => {
@@ -214,7 +219,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         parentId: null, parentEdgeIndex: null, myEdgeIndex: null
       } as PlacedFace] : []);
   
-  const isPlacing = activeFaces.length > 0;
+  const isPlacing = activeFaces.length > 0 && !cutQuestion;
 
   const toWorld = (clientX: number, clientY: number) => {
     if (!svgRef.current) return {x:0, y:0};
@@ -336,7 +341,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           newMyEdgeIndex = f.myEdgeIndex;
        }
 
-       if (snap && !snap.isLoose && idx === anchorIdx) {
+       if (snap && idx === anchorIdx) {
           newParentId = snap.parentId;
           newParentEdgeIndex = snap.parentEdgeIdx;
           newMyEdgeIndex = snap.childEdgeIdx;
@@ -349,7 +354,6 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
              edgeBIndex: snap.childEdgeIdx,
              foldAngle: 0
           };
-          connsToAdd.push(joint);
        }
 
        facesToAdd.push({
@@ -383,25 +387,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     return { faces: facesToAdd, connections: connsToAdd, joint: joint as Connection | null };
   };
 
-  // Whether the net would touch itself, by snapped edge. Every move of the pointer asks again.
-  const touchesBySnap = useMemo(() => new Map<string, boolean>(), [net, activeTemplate, activeShape]);
-  const doesSnapTouch = (snap: Snap) => {
-    const key = [snap.parentId, snap.parentEdgeIdx, snap.templateFaceIdx, snap.childEdgeIdx].join(':');
-    let touches = touchesBySnap.get(key);
-    if (touches === undefined) {
-      const { faces, connections, joint } = buildPlacement(snap, snap.transform);
-      touches = doesJointTouch({
-        faces: { ...net.faces, ...Object.fromEntries(faces.map(face => [face.id, face])) },
-        connections: [...net.connections, ...connections]
-      }, joint!);
-      touchesBySnap.set(key, touches);
-    }
-    return touches;
-  };
-
   /** The edge near the pointer that the placed shape goes to. */
   const findSnap = (position: Point2D): Snap | null => {
     const snaps: { distance: number; snap: Snap }[] = [];
+    const hingedInTemplate = new Set(activeTemplate?.connections.flatMap(conn => [`${conn.faceAId}:${conn.edgeAIndex}`, `${conn.faceBId}:${conn.edgeBIndex}`]));
     
     activeFaces.forEach((tmplFace: PlacedFace, tmplIdx: number) => {
        const offset = vecSub(position, activeFaces[0].transform);
@@ -413,10 +402,12 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           const boardTx = createTransform2D(boardFace.transform.x, boardFace.transform.y, boardFace.transform.rotation);
           
           boardFace.def.vertices.forEach((_, bEdgeIdx) => {
+             if (getConnectionForFaceEdge(net, boardFace.id, bEdgeIdx)) return; // a hinge has no room for a third face
              const [bp1, bp2] = getEdgeWorldPoints(boardFace.def.vertices, boardTx, bEdgeIdx);
              const boardMid = { x: (bp1.x+bp2.x)/2, y: (bp1.y+bp2.y)/2 };
 
              tmplFace.def.vertices.forEach((_, tEdgeIdx) => {
+                if (hingedInTemplate.has(`${tmplFace.id}:${tEdgeIdx}`)) return;
                 if (!edgesHaveMatchingLength(boardFace.def.vertices, bEdgeIdx, tmplFace.def.vertices, tEdgeIdx)) {
                    return;
                 }
@@ -443,10 +434,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     });
     
     snaps.sort((a, b) => a.distance - b.distance);
-    if (!allowsTouchingNets) return snaps.find(({ snap }) => !doesSnapTouch(snap))?.snap ?? null;
-    const nearest = snaps[0]?.snap;
-    return nearest ? { ...nearest, isLoose: doesSnapTouch(nearest) } : null;
+    return snaps[0]?.snap ?? null;
   };
+
+  const getCutIndex = (faceId: string, edgeIndex: number) => cutQuestion?.pairs.findIndex(({ a, b }) => [a, b].some(edge => edge.faceId === faceId && edge.edgeIndex === edgeIndex)) ?? -1;
 
   const handleSelectMouseDown = (worldPos: Point2D, isMulti: boolean) => {
     const clickedEdgeConnId = getClickedConnectionId(worldPos);
@@ -488,10 +479,16 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
       return;
     }
 
+    if (cutQuestion) {
+      const index = hoveredEdge ? getCutIndex(hoveredEdge.faceId, hoveredEdge.edgeIndex) : -1;
+      if (e.button === 0 && index >= 0) onChangeCut(index);
+      return;
+    }
+
     // --- Placement Logic (Paste / Add Shape) ---
     if (isPlacing && e.button === 0) {
-      const { faces: facesToAdd, connections: connsToAdd } = buildPlacement(findSnap(worldPos), worldPos); // the net may have changed since the preview
-      onAddFaces(facesToAdd, connsToAdd);
+      const { faces, connections, joint } = buildPlacement(findSnap(worldPos), worldPos); // the net may have changed since the preview
+      onAddFaces(faces, connections, joint);
       playPlaceSound();
       return;
     }
@@ -547,6 +544,18 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
           onRequestSelectTool?.();
           handleSelectMouseDown(worldPos, isMulti);
         }
+      }
+      return;
+    }
+
+    if (activeTool === 'scissors') {
+      if (e.button !== 0) return;
+      const conn = hoveredEdge && getConnectionForFaceEdge(net, hoveredEdge.faceId, hoveredEdge.edgeIndex);
+      if (conn) {
+        onCutHinge(conn.id);
+      } else if (backgroundClickExitsTool) {
+        onRequestSelectTool?.();
+        handleSelectMouseDown(worldPos, isMulti);
       }
       return;
     }
@@ -651,6 +660,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
               if (!f || !f.transform) return;
               const tx = createTransform2D(f.transform.x, f.transform.y, f.transform.rotation);
               f.def.vertices.forEach((_, idx) => {
+                  if (cutQuestion ? getCutIndex(f.id, idx) < 0 : activeTool === 'scissors' && !getConnectionForFaceEdge(net, f.id, idx)) return;
                   const [p1, p2] = getEdgeWorldPoints(f.def.vertices, tx, idx);
                   const d = distPointToSegment(worldPos, p1, p2);
                   // Of edges that lie on each other the link tools take the one of the face under the pointer.
@@ -818,6 +828,10 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
     return `M${p.x} ${p.y}L${q.x} ${q.y}`;
   }).join('');
   const optionsPath = useMemo(() => getEdgesPath(magnetOptions), [magnetOptions, net]);
+  const cutsPath = useMemo(() => getNetCuts(net).map(([p, q]) => `M${p.x} ${p.y}L${q.x} ${q.y}`).join(''), [net]);
+  const [chosenHinges, chosenCuts] = useMemo(() => [true, false].map(isHinge => (
+    getEdgesPath(cutQuestion?.pairs.filter((_, index) => !!cutQuestion.joints[index] === isHinge).map(({ a }) => a) ?? null)
+  )), [cutQuestion, net]);
   const hingesPath = useMemo(() => getEdgesPath(hingeEdges), [hingeEdges, net]);
 
   const measureLines = useMemo(
@@ -881,6 +895,16 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
           
           {faceLayer}
+
+          {/* Dark dashes on white can be told from hinges on faces of any color. */}
+          {cutsPath && [{ stroke: '#ffffff', strokeWidth: CUT_BASE_WIDTH * edgeWidth }, { stroke: '#0f172a', strokeWidth: CUT_WIDTH * edgeWidth, strokeDasharray: CUT_DASHES }].map(line => (
+            <path key={line.stroke} d={cutsPath} fill="none" {...line} vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+          ))}
+          {cutQuestion && <>
+            <path d={chosenCuts} fill="none" stroke="#ffffff" strokeWidth={edgeMarkWidth} vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+            <path d={chosenCuts} fill="none" stroke="#dc2626" strokeWidth={edgeMarkWidth} strokeDasharray={CUT_DASHES} vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+            <path d={chosenHinges} fill="none" stroke="#0ea5e9" strokeWidth={edgeMarkWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+          </>}
 
           {optionsPath && [['#0f172a', OPTION_OUTLINE], ['#ffffff', 0]].map(([color, extra]) => (
             <path key={color} d={optionsPath} fill="none" stroke={color as string} strokeWidth={OPTION_WIDTH * edgeMarkWidth + (extra as number)} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="pointer-events-none" />

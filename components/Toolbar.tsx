@@ -204,6 +204,13 @@ const MeasureIcon: React.FC<{ kind: MeasureKind }> = ({ kind }) => (
   </svg>
 );
 
+const ScissorsIcon: React.FC = () => (
+  <svg viewBox="0 0 24 24" width={ICON_SIZE} height={ICON_SIZE} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" />
+    <path d="M8.1 8.1 20 20M8.1 15.9 20 4" />
+  </svg>
+);
+
 const HingeIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" width={ICON_SIZE} height={ICON_SIZE} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
     <path d="M12 5H2.5v14H12M12 5h9.5v14H12" />
@@ -603,7 +610,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         {/* Tools that are used less often. A new one goes into this menu. */}
         <div className="relative">
-          <ToolButton title={t('More Tools')} active={activeTool === 'measure' || showsHinges} hidesTooltip={showMoreTools} onClick={() => {
+          <ToolButton title={t('More Tools')} active={activeTool === 'measure' || activeTool === 'scissors' || showsHinges} hidesTooltip={showMoreTools} onClick={() => {
             const shouldOpen = !showMoreTools;
             closeMenus();
             setShowMoreTools(shouldOpen);
@@ -661,6 +668,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </MenuPanel>
                 )}
               </div>
+              <ToolButton
+                title={withShortcut('Scissors: Cut A Hinge', 'scissorsTool')}
+                active={activeTool === 'scissors'}
+                hidesTooltip={showAngleMenu}
+                onClick={() => { closeMenus(); handleToolButtonClick('scissors'); }}
+                icon={<ScissorsIcon />}
+              />
               <ToolButton
                 title={withShortcut('Show All Hinges', 'hingeView')}
                 active={showsHinges}
