@@ -5,7 +5,10 @@ import { getSolid, SolidName } from '../utils/tutorialSolids';
 
 // ---- Parameters ----
 const START_VIEW = { turn: 0.42, tilt: 0.38 }; // radians around the vertical axis and towards the viewer
-const STAR_VIEW = { turn: 0.42, tilt: 1.05 };
+const OWN_VIEWS: Partial<Record<SolidName, typeof START_VIEW>> = {
+  starPyramid: { turn: 0.42, tilt: 1.05 },
+  boxes: { turn: 1.95, tilt: 0.3 } // into the shaft
+};
 const DRAG_SPEED = 0.012; // radians per pixel
 const LIGHT = normalize3({ x: -0.5, y: 0.8, z: 1 });
 const SHADOW = 0.4;
@@ -14,8 +17,8 @@ const SHARPNESS = 3; // drawn pixels per pixel on the screen
 const LINE_COLOR = [30, 41, 59];
 const LINE_WIDTH = 3; // in drawn pixels
 
-const getColor = (sides: number) => {
-  const { color } = getShapeDefinition(`ngon-${sides}`);
+const getColor = (sides: number, own?: string) => {
+  const color = own ?? getShapeDefinition(`ngon-${sides}`).color;
   return [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
 };
 
@@ -28,7 +31,7 @@ const rotate = ({ x, y, z }: Point3D, { turn, tilt }: typeof START_VIEW): Point3
 function drawSolid(canvas: HTMLCanvasElement, solid: SolidName, view: typeof START_VIEW) {
   const context = canvas.getContext('2d')!;
   const size = canvas.width;
-  const { vertices, faces } = getSolid(solid);
+  const { vertices, faces, colors: ownColors } = getSolid(solid);
   const reach = MARGIN * Math.max(...vertices.map(p => Math.hypot(p.x, p.y, p.z)));
   const points = vertices.map(p => {
     const { x, y, z } = rotate(p, view);
@@ -57,7 +60,7 @@ function drawSolid(canvas: HTMLCanvasElement, solid: SolidName, view: typeof STA
     const [p, q, r] = face.map(corner => rotate(vertices[corner], view));
     const normal = normalize3(cross3(sub3(q, p), sub3(r, q)));
     const light = 1 - SHADOW * (1 - Math.max(0, dot3(normal, LIGHT) * Math.sign(normal.z || 1)));
-    return getColor(face.length).map(value => value * light);
+    return getColor(face.length, ownColors?.[index]).map(value => value * light);
   });
   const image = context.createImageData(size, size);
   for (let y = 0; y < size; y += 1) {
@@ -79,7 +82,7 @@ function drawSolid(canvas: HTMLCanvasElement, solid: SolidName, view: typeof STA
 export const SolidPicture: React.FC<{ solid: SolidName; size: number; title: string }> = ({ solid, size, title }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState(START_VIEW);
-  useEffect(() => setView(solid === 'starPyramid' ? STAR_VIEW : START_VIEW), [solid]);
+  useEffect(() => setView(OWN_VIEWS[solid] ?? START_VIEW), [solid]);
   useEffect(() => drawSolid(canvasRef.current!, solid, view), [solid, size, view]);
   return (
     <canvas

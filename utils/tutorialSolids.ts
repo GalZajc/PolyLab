@@ -1,4 +1,5 @@
 // The solids of the tutorial: their shape for the pictures, the nets the steps start with, and the check of what the user folded.
+import { createIcon, createIconSpikes, getIconTriangles } from './tutorialIcon';
 import { FaceDefinition, PlacedFace, Point3D, PolyNet, ShapeType } from '../types';
 import {
   applyMatrix4, compute3DLayout, createTrapezoidFaceDefinition, createTriangleFaceDefinition, cross3, distance3, dot3, getAlignTransform, getAllComponents,
@@ -11,6 +12,7 @@ const TOLERANCE = 0.03 * EDGE; // how far a vertex may be from its place
 const SLANTED = 1.5;         // long edges of the tall pyramid, in ordinary edges
 const STAR = { points: 7, side: 2 }; // the star pyramid: how many triangles, and their long edges
 const HAT = { slant: 0.4, spike: 1.75 }; // spiked tetrahedron: height of the trapezoids between edges 2 and 1, and long edges of the spikes
+const LID = 7;               // sides of the lids of the twisted prism
 const ALMOST = 6;            // degrees that the decagons of the comparison are still open
 
 const PHI = (1 + Math.sqrt(5)) / 2;
@@ -29,17 +31,23 @@ const VERTICES = {
   ].map(p => scale3(p, PHI / 2)),
   icosahedron: signs.flatMap(a => signs.flatMap(b => cyclic(0, a / 2, b * PHI / 2))),
   tallPyramid: pyramid(Math.sqrt(SLANTED ** 2 - 0.5)),
+  antiprism: Array.from({ length: 2 * LID }, (_, k) => {
+    const [radius, angle] = [1 / (2 * Math.sin(Math.PI / LID)), Math.PI * k / LID];
+    return point(radius * Math.cos(angle), radius * Math.sin(angle), (k % 2 - 0.5) * Math.sqrt(1 - 1 / (4 * Math.cos(Math.PI / (2 * LID)) ** 2)));
+  }),
   truncatedTetrahedron: signs.flatMap(a => signs.flatMap(b => cyclic(3 * a * b, a, b))).map(p => scale3(p, 1 / Math.sqrt(8)))
 } satisfies Record<string, Point3D[]>;
 
 /** These are not convex or have no simple coordinates, so they come from their folded nets. */
 const FOLDED = {
-  tubes: () => createTubes(),
+  armedTetrahedron: () => createArmedTetrahedron(),
+  boxes: () => createBoxes(),
   armedDodecahedron: () => createArmedDodecahedron(true),
   starPyramid: () => createStar(Math.PI * 3 / STAR.points),
   spikedTetrahedron: () => createSpikedTetrahedron(true),
-  molecule: () => createMolecule(),
-  snubCube: () => createSnubCube(true)
+  greatDodecahedron: () => createGreatDodecahedron(180 - FOLD.dodecahedron),
+  snubCube: () => createSnubCube(true),
+  icon: () => createIcon()
 } satisfies Record<string, () => PolyNet>;
 
 export type SolidName = keyof typeof VERTICES | keyof typeof FOLDED;
@@ -47,6 +55,7 @@ export type SolidName = keyof typeof VERTICES | keyof typeof FOLDED;
 export interface Solid {
   vertices: Point3D[];
   faces: number[][]; // counterclockwise from outside
+  colors?: string[]; // of the faces, if they do not follow from the number of sides
 }
 
 const average = (points: Point3D[]) => scale3(points.reduce((sum, p) => point(sum.x + p.x, sum.y + p.y, sum.z + p.z), point(0, 0, 0)), 1 / points.length);
@@ -98,8 +107,17 @@ function createSolidFromNet(net: PolyNet): Solid {
 
 const solids = new Map<SolidName, Solid>();
 export const getSolid = (name: SolidName): Solid => {
-  if (!solids.has(name)) solids.set(name, name in VERTICES ? createSolid(VERTICES[name as keyof typeof VERTICES]) : createSolidFromNet(FOLDED[name as keyof typeof FOLDED]()));
-  return solids.get(name)!;
+  const known = solids.get(name);
+  if (known) return known;
+  let solid: Solid;
+  if (name in VERTICES) solid = createSolid(VERTICES[name as keyof typeof VERTICES]);
+  else {
+    const net = FOLDED[name as keyof typeof FOLDED]();
+    solid = createSolidFromNet(net);
+    if (name === 'icon') solid.colors = compute3DLayout(net).items.map(({ face }) => face.def.color);
+  }
+  solids.set(name, solid);
+  return solid;
 };
 
 /** Points without those that lie at the place of an earlier one. */
@@ -109,8 +127,17 @@ const getDistances = (points: Point3D[]) => points.flatMap((p, i) => points.slic
 
 const countSides = (faces: { length: number }[]) => faces.map(face => face.length).sort().join();
 
+const checked = new WeakMap<PolyNet, Map<SolidName, boolean>>();
+
 /** Whether one of the bodies is folded into this solid, wherever it lies and also mirrored. */
 export function hasSolid(net: PolyNet, name: SolidName): boolean {
+  const known = checked.get(net) ?? new Map<SolidName, boolean>();
+  checked.set(net, known);
+  if (!known.has(name)) known.set(name, findSolid(net, name));
+  return known.get(name)!;
+}
+
+function findSolid(net: PolyNet, name: SolidName): boolean {
   const solid = getSolid(name);
   const goal = getDistances(solid.vertices.map(p => scale3(p, EDGE)));
   return getAllComponents(net, getConnectedComponent).some(ids => {
@@ -123,6 +150,67 @@ export function hasSolid(net: PolyNet, name: SolidName): boolean {
     if (vertices.length !== solid.vertices.length || mergePoints(placed.map(average)).length !== solid.faces.length) return false;
     return getDistances(vertices).every((distance, index) => Math.abs(distance - goal[index]) < TOLERANCE);
   });
+}
+
+// ---- The body of the icon ----
+
+interface Spike { sides: number; tip: Point3D; corners: Point3D[] }
+
+/** All complete spikes among triangles with one short edge. */
+function getSpikes(triangles: Point3D[][]): Spike[] {
+  const [solid, spikes] = [getSolid('icon'), [] as Spike[]];
+  const slants = new Map<number, number>(); // long edges of the spikes with 4, 6 and 10 sides
+  solid.vertices.forEach((tip, index) => {
+    const around = solid.faces.filter(face => face.includes(index));
+    const lengths = around[0].filter(corner => corner !== index).map(corner => distance3(tip, solid.vertices[corner]));
+    if (Math.min(...lengths) > 1.5) slants.set(around.length, EDGE * lengths[0]);
+  });
+  const fans: { slant: number; tip: Point3D; bases: Point3D[][] }[] = [];
+  triangles.forEach(corners => {
+    const k = [0, 1, 2].find(index => [1, 2].every(step => distance3(corners[index], corners[(index + step) % 3]) > 1.5 * EDGE));
+    if (k === undefined) return;
+    const [tip, ...base] = [0, 1, 2].map(step => corners[(k + step) % 3]);
+    const slant = distance3(tip, base[0]);
+    const fan = fans.find(other => Math.abs(other.slant - slant) < TOLERANCE && distance3(other.tip, tip) < TOLERANCE);
+    if (fan) fan.bases.push(base);
+    else fans.push({ slant, tip, bases: [base] });
+  });
+  slants.forEach((slant, sides) => fans.forEach(fan => {
+    const corners = mergePoints(fan.bases.flat());
+    if (Math.abs(fan.slant - slant) < TOLERANCE && corners.length === sides && mergePoints(fan.bases.map(average)).length === sides) spikes.push({ sides, tip: fan.tip, corners });
+  }));
+  return spikes;
+}
+
+/** The distances between all corners of three different spikes that meet in one, or null. */
+function getMeetingDistances(spikes: Spike[]): number[] | null {
+  const touch = (a: Spike, b: Spike) => a.corners.filter(p => b.corners.some(other => distance3(p, other) < TOLERANCE)).length === 2;
+  const [tens, sixes, fours] = [10, 6, 4].map(sides => spikes.filter(spike => spike.sides === sides));
+  for (const a of tens) {
+    for (const b of sixes.filter(other => touch(a, other))) {
+      for (const c of fours.filter(other => touch(a, other) && touch(b, other))) {
+        const corners = mergePoints([a, b, c].flatMap(spike => spike.corners));
+        if (corners.length === 15) return getDistances([...corners, a.tip, b.tip, c.tip]);
+      }
+    }
+  }
+  return null;
+}
+
+/** All 62 spikes when three different ones are joined correctly around a corner, otherwise null. */
+export function completeIcon(net: PolyNet): PolyNet | null {
+  if (hasSolid(net, 'icon')) return net;
+  const solid = getSolid('icon');
+  const goal = getMeetingDistances(getSpikes(solid.faces.map(face => face.map(corner => scale3(solid.vertices[corner], EDGE)))))!;
+  const isRight = getAllComponents(net, getConnectedComponent).some(ids => {
+    if (ids.size < 20) return false;
+    const faces = Object.fromEntries([...ids].filter(id => net.faces[id].def.vertices.length === 3).map(id => [id, net.faces[id]]));
+    if (Object.keys(faces).length !== ids.size) return false;
+    const placed = placeCorners({ faces, connections: net.connections.filter(conn => ids.has(conn.faceAId) && ids.has(conn.faceBId)) });
+    const distances = getMeetingDistances(getSpikes(placed));
+    return !!distances && distances.every((distance, index) => Math.abs(distance - goal[index]) < TOLERANCE);
+  });
+  return isRight ? createIconSpikes() : null;
 }
 
 // ---- Nets ----
@@ -167,9 +255,7 @@ const link = (net: PolyNet, [faceAId, edgeAIndex]: [string, number], [faceBId, e
 const toDegrees = (radians: number) => radians * 180 / Math.PI;
 const FOLD = {
   dodecahedron: toDegrees(Math.acos(1 / Math.sqrt(5))),
-  icosahedron: toDegrees(Math.acos(Math.sqrt(5) / 3)),
   tetrahedron: toDegrees(Math.acos(-1 / 3)),
-  tube: 120, // three squares
   snubSquare: -37.016590, // the snub cube has no short formula for them
   snubTriangle: -26.765399
 };
@@ -226,33 +312,38 @@ export function foldArmedDodecahedron(net: PolyNet): PolyNet | null {
   return hasSolid(folded, 'armedDodecahedron') ? folded : null;
 }
 
-/** Four triangular tubes that meet like the faces of a tetrahedron. */
-const createTubes = (x = 0, y = 0) => {
+/** A triangular prism with a lid on every face of a tetrahedron. The lid in the middle has one more arm on each side. */
+const createArmedTetrahedron = () => {
   const between = betweenArms(FOLD.tetrahedron);
-  return createNet('tubes', [
-    ['square'], ['square', 0, 1, FOLD.tube], ['square', 1, 2, FOLD.tube],
-    ['square', 0, 0, between], ['square', 3, 1, FOLD.tube], ['square', 4, 2, FOLD.tube],
-    ['square', 2, 1, between], ['square', 6, 1, FOLD.tube], ['square', 6, 3, FOLD.tube],
-    ['square', 5, 1, between], ['square', 9, 1, FOLD.tube], ['square', 9, 3, FOLD.tube]
-  ], x, y);
+  return createNet('arms', [
+    ['triangle'], ...[0, 1, 2].map((edge): Piece => ['square', 0, edge, 90]),
+    ...[1, 2, 3].flatMap((square, k): Piece[] => {
+      const first = 4 + 4 * k;
+      return [['square', square, 2, between], ['triangle', first, 2, 90], ['square', first + 1, 1, 90], ['square', first + 1, 2, 90]];
+    })
+  ]);
 };
-/** The outer edge of one square of every tube. */
-const TUBE_ENDS: [string, number][] = [['tubes-0', 2], ['tubes-3', 2], ['tubes-6', 2], ['tubes-9', 2]];
 
-/** An icosahedron from a row of ten triangles with one more on both sides of each. */
-const icosahedronPieces = (angle = 0): Piece[] => [
-  ...Array.from({ length: 10 }, (_, k): Piece => (k === 0 ? ['triangle'] : ['triangle', k - 1, k % 2 === 1 ? 1 : 2, angle])),
-  ...Array.from({ length: 10 }, (_, k): Piece => ['triangle', k, k % 2 === 0 ? 2 : 1, angle])
-];
-/** Without its last triangle, folded. The opening is at edge 1 of number 9. */
-const createOpenIcosahedron = (name: string, x = 0, y = 0) => createNet(name, icosahedronPieces(FOLD.icosahedron).slice(0, -1), x, y);
+/** Three boxes around a triangular shaft, each without the wall to it. At the last gap no two edges share a corner. */
+const createBoxes = () => createNet('boxes', [
+  ['square'], ...[0, 1, 2, 3].map((edge): Piece => ['square', 0, edge, 90]),
+  ...[3, 8].flatMap((wall): Piece[] => [['square', wall, 2, -60], ['square', wall + 2, 2, 90], ...[1, 2, 3].map((edge): Piece => ['square', wall + 3, edge, 90])])
+]);
 
-/** The four tubes with an icosahedron on each, linked. */
-const createMolecule = () => {
-  const net = joinNets(createTubes(), ...TUBE_ENDS.map((_, k) => createOpenIcosahedron(`ball${k}`, 0, 600 + 400 * k)));
-  TUBE_ENDS.forEach((end, k) => link(net, end, [`ball${k}-9`, 1], FOLD.icosahedron - 90));
-  return net;
-};
+/** A square with two polygons on opposite edges. */
+const createPair = (name: string, first: ShapeType, second: ShapeType, y: number) => createNet(name, [['square'], [first, 0, 0], [second, 0, 2]], 0, y);
+
+/** Parent, its edge, and the own edge of every pentagon after the first. Twelve crossing pentagons, five around every vertex. */
+const GREAT_DODECAHEDRON = [[0, 0, 0], [1, 1, 0], [1, 4, 4], [2, 4, 0], [4, 3, 0], [5, 1, 1], [5, 2, 3], [7, 2, 3], [8, 1, 1], [9, 2, 3], [9, 3, 2]];
+const createGreatDodecahedron = (angle: number) => (
+  createNet('great', [['pentagon'], ...GREAT_DODECAHEDRON.map(([parent, edge, ownEdge]): Piece => ['pentagon', parent, edge, angle, ownEdge])])
+);
+
+/** A prism whose lids are turned against each other: a row of triangles with a heptagon on both sides. */
+const createAntiprism = () => createNet('antiprism', [
+  ...Array.from({ length: 2 * LID }, (_, k): Piece => (k === 0 ? ['triangle'] : ['triangle', k - 1, k % 2 === 1 ? 1 : 2])),
+  [`ngon-${LID}`, LID - 1, 2], [`ngon-${LID}`, LID, 1]
+]);
 
 /** A row of narrow triangles around one vertex. */
 const createStar = (halfTurn: number | null) => {
@@ -325,15 +416,16 @@ export const NETS = {
     createNet('right', [['square'], ['square', 0, 0], ['square', 1, 2], ['triangle', 2, 3]], 150, 0, Math.PI / 2)
   ),
   corner: () => createNet('corner', [['hexagon'], ['pentagon', 0, 0], ['square', 0, 1]]),
-  threeSquares: () => createNet('three', [['square'], ['square', 0, 0], ['square', 0, 2]]),
+  pairs: () => joinNets(createPair('upper', 'pentagon', 'ngon-7', -140), createPair('lower', 'hexagon', 'hexagon', 140)),
   /** With the pentagon the decagons share an edge when they meet, with the heptagon they miss it by a sixtieth of its length. */
   decagons: () => joinNets(decagons('seven', 'ngon-7', 3, 107.4, -290), decagons('five', 'pentagon', 2, 96.1, 290)),
-  icosahedron: () => createNet('icosahedron', icosahedronPieces()),
   star: () => createStar(null),
   spikedTetrahedron: () => createSpikedTetrahedron(false),
-  moleculeParts: () => joinNets(createTubes(-190), createOpenIcosahedron('ball', 190)),
-  molecule: () => createMolecule(),
-  snubCube: () => createSnubCube(false)
+  greatDodecahedron: () => createGreatDodecahedron(0),
+  antiprism: () => createAntiprism(),
+  snubCube: () => createSnubCube(false),
+  iconTriangles: () => joinNets(...getIconTriangles().map((triangle, k) => createNet(`triangle${k}`, [[triangle]], 120 * (k - 1)))),
+  icon: () => createIcon()
 };
 
 /** Whether the two nets of the canvas lie alike, each around its own middle. */
@@ -360,6 +452,15 @@ function getPlacesIn3D(net: PolyNet, corners: [faceId: string, vertex: number][]
     return applyMatrix4(point(x, y, 0), matrices[id]);
   });
 }
+
+/** Whether two polygons without a common hinge have been folded until corners of them meet. */
+export const haveMet = (net: PolyNet, a: string, b: string) => {
+  if (!net.faces[a] || !net.faces[b]) return false;
+  const cornersOf = (id: string) => net.faces[id].def.vertices.map((_, vertex): [string, number] => [id, vertex]);
+  const places = getPlacesIn3D(net, [...cornersOf(a), ...cornersOf(b)]);
+  const count = net.faces[a].def.vertices.length;
+  return !!places && places.slice(0, count).some(p => places.slice(count).some(other => distance3(p, other) < TOLERANCE));
+};
 
 /** Whether two vertices of the start net have been brought together. */
 export const areTogether = (net: PolyNet, a: [string, number], b: [string, number]) => {

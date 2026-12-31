@@ -8,7 +8,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 - Edit in both 2D and 3D, with linked selection and tool parity across views.
 - Use rotate, link, reflect, lasso, bucket, and four magnet modes for folding and gluing constraints.
 - Link separate nets into one body: they stay apart in 2D and in print, and fold together in 3D.
-- Import meshes, check and repair them, and unfold them into as few nets without overlaps as can be found, or into more nets that get larger on the page.
+- Import meshes, check and repair them, and unfold them into as few nets as can be found, or into more nets that get larger on the page. No net overlaps or touches itself, so each can be cut out.
 - Preview advanced magnet constructions with circle/intersection guides in 3D.
 - Customize shortcuts, dark/light themes, and several UI behaviors in Settings.
 - Print selected faces or whole nets with paper layout tools, glue tabs, fit/optimize actions, and SVG export.
@@ -16,9 +16,9 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 ## Tutorial
 
-At the first start PolyLab offers a tutorial of about 20 minutes: 29 short puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
+At the first start PolyLab offers a tutorial of 20 to 40 minutes: 32 short puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
 
-The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
+The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`, the body of the icon in `utils/tutorialIcon.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
 
 ## Views And Editing
 
@@ -67,9 +67,9 @@ Files can also be dropped anywhere on the window.
 
 It finds the angles of many hinges at once, without helper faces: the hinges of a group all turn by the same unknown angle.
 
-1. Click the hinges that share an angle. `Ctrl` + click marks every hinge between the same two kinds of faces. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
+1. Click the hinges that share an angle. A click marks every hinge between the same two kinds of faces, `Ctrl` + click only one; a setting swaps them. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
 2. Press `Enter` once more when there are no more groups.
-3. Click two edges or two vertices that have to meet; the small menu switches between them. As soon as they determine all the angles, the net folds, without `Enter`. `←` and `→` switch to the other possible shapes; one undo takes the whole fold back.
+3. Click two vertices that have to meet, or two edges; the small menu switches between them. As soon as they determine all the angles, the net folds, without `Enter`. `←` and `→` switch to the other possible shapes; one undo takes the whole fold back.
 4. If an angle is still free, nothing folds yet and the message says so. Pick another pair; there can be any number of them.
 
 Groups may run over several bodies, so an angle found on one also folds the others. The method is in `utils/equalAngles.ts`, with its parameters at the top.

@@ -45,7 +45,7 @@ const SLOVENIAN = {
   // ---- Tutorial ----
   'Tutorial': 'Vodnik',
   'Learn PolyLab step by step?': 'Spoznaš PolyLab po korakih?',
-  'A puzzle for every tool, with Platonic, Archimedean and stranger solids. It takes about 20 minutes. You can stop at any time and continue later.': 'Uganka za vsako orodje, s platonskimi, arhimedskimi in bolj nenavadnimi telesi. Traja približno 20 minut. Kadarkoli lahko prekineš in nadaljuješ pozneje.',
+  'A puzzle for every tool, with Platonic, Archimedean and stranger solids. It takes 20 to 40 minutes. You can stop at any time and continue later.': 'Uganka za vsako orodje, s platonskimi, arhimedskimi in bolj nenavadnimi telesi. Traja 20 do 40 minut. Kadarkoli lahko prekineš in nadaljuješ pozneje.',
   'Your nets come back when you close the tutorial.': 'Ko vodnik zapreš, se vrnejo tvoje mreže.',
   'Do not show this again (it stays in the settings)': 'Ne prikaži več (na voljo ostane v nastavitvah)',
   'Later': 'Pozneje',
@@ -66,6 +66,7 @@ const SLOVENIAN = {
   'Squares': 'Kvadrati',
   'Trapezoids': 'Trapezi',
   'Pentagons': 'Petkotniki',
+  'Heptagons': 'Sedemkotniki',
   'Hexagons': 'Šestkotniki',
   'Drag to turn it': 'Vrti z vlečenjem',
 
@@ -102,7 +103,8 @@ const SLOVENIAN = {
   'pick one edge on each side of the hinge.': 'izberi po en rob na vsaki strani pregiba.',
   'pick one vertex on each side of the hinge.': 'izberi po eno oglišče na vsaki strani pregiba.',
 
-  'Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of that kind)': 'Enaki koti pregibov: klikni pregibe z enakim kotom (Ctrl+klik: vsi te vrste)',
+  'Equal hinge angles: click a hinge to mark all of its kind (Ctrl+click: only this one)': 'Enaki koti pregibov: klik na pregib označi vse enake (Ctrl+klik: samo tega)',
+  'Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of its kind)': 'Enaki koti pregibov: klikni pregibe z istim kotom (Ctrl+klik: vsi enaki)',
   'Equal hinge angles: click the hinges of group {group}, or press Enter again if there are no more': 'Enaki koti pregibov: klikni pregibe skupine {group} ali še enkrat pritisni Enter, če jih ni več',
   'Equal hinge angles: group {group} has {hinges}. Press Enter when it is complete': 'Enaki koti pregibov: skupina {group} ima {hinges}. Ko je popolna, pritisni Enter',
   'Equal hinge angles: click 2 edges that have to meet ({n}/2)': 'Enaki koti pregibov: klikni 2 robova, ki se morata stakniti ({n}/2)',
@@ -222,6 +224,7 @@ const SLOVENIAN = {
   'Thickness Of Marked Edges In 3D': 'Debelina označenih robov v 3D',
   'Size Of Marked Vertices In 3D': 'Velikost označenih oglišč v 3D',
   'Show 3D Marks Through Faces': 'Oznake v 3D se vidijo skozi ploskve',
+  'Equal-Angle Magnet: A Click Marks All Hinges Of The Same Kind': 'Magnet z enakimi koti: klik označi vse enake pregibe',
   'Keep The 3D Pivot In The Centroid Of The Net': 'Obračališče v 3D naj bo vedno v težišču mreže',
   '{shortcut} is already assigned to {action}.': 'Bližnjica {shortcut} že pripada ukazu »{action}«.',
   'Undo': 'Razveljavi',

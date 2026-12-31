@@ -255,12 +255,13 @@ export class Compactor extends Unfolder {
       return;
     }
     this.walk(moving, opened, true);
-    if (this.hitsNet(part, fixed, opened, nx, ny)) {
+    if (opened >= 0) this.joined[opened] = 0;
+    if (this.hitsNet(part, fixed, opened, edge, nx, ny)) {
+      if (opened >= 0) this.joined[opened] = 1;
       this.setPlace(moving, oldC, oldS, oldX, oldY);
       this.walk(moving, opened, true);
       return;
     }
-    if (opened >= 0) this.joined[opened] = 0;
     this.joined[edge] = 1;
     this.compactEnergy += change;
     this.walk(moving, edge, false);
@@ -280,17 +281,17 @@ export class Compactor extends Unfolder {
     }
   }
 
-  // Does the part, at its new place, overlap the rest of the net it now belongs to?
-  private hitsNet(part: Int32Array, fixed: number, opened: number, cx: number, cy: number): boolean {
+  // Is the part, at its new place, in the way of the rest of the net it now belongs to?
+  private hitsNet(part: Int32Array, fixed: number, opened: number, edge: number, cx: number, cy: number): boolean {
     const p = this.place;
     let reach = 0;
     for (const face of part) reach = Math.max(reach, Math.hypot(p[4 * face + 2] - cx, p[4 * face + 3] - cy) + this.radius[face]);
     for (const face of this.walk(fixed, opened, false)) {
-      const distance = reach + this.radius[face];
+      const distance = reach + this.radius[face] + 1;
       const dx = p[4 * face + 2] - cx;
       const dy = p[4 * face + 3] - cy;
       if (dx * dx + dy * dy >= distance * distance) continue;
-      for (const item of part) if (this.facesOverlap(face, item)) return true;
+      for (const item of part) if (this.facesCollide(face, item, edge)) return true;
     }
     return false;
   }

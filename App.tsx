@@ -289,7 +289,7 @@ const App: React.FC = () => {
   const [magnetMode, setMagnetMode] = useState<MagnetMode>(() => ADVANCED_MAGNET_MODES.find(mode => mode === storedSettings.magnetMode) ?? 'regular');
   const [magnetHingesConfirmed, setMagnetHingesConfirmed] = useState(false); // Enter was pressed after choosing the hinges
   const [equalAnglePicks, setEqualAnglePicks] = useState<EqualAnglePicks>(NO_EQUAL_ANGLE_PICKS);
-  const [equalAngleTarget, setEqualAngleTarget] = useState<'edge' | 'vertex'>('edge'); // what is picked to meet
+  const [equalAngleTarget, setEqualAngleTarget] = useState<'edge' | 'vertex'>('vertex'); // what is picked to meet
   const [equalAngleProblem, setEqualAngleProblem] = useState<string | null>(null); // why the pairs picked so far give no shape
   const [lastMagnetAction, setLastMagnetAction] = useState<LastMagnetAction | null>(null);
   
@@ -1380,7 +1380,7 @@ const App: React.FC = () => {
 
   const pickForEqualAngles = useCallback((pick: MagnetEdge | MagnetVertex, isMulti: boolean) => {
     if (!equalAnglePicks.picksPairs) {
-      if ('edgeIndex' in pick) setEqualAnglePicks(toggleHinge(net, equalAnglePicks, pick, isMulti));
+      if ('edgeIndex' in pick) setEqualAnglePicks(toggleHinge(net, equalAnglePicks, pick, isMulti !== otherSettings.marksLikeHinges));
       return;
     }
     const picks = togglePairPick(equalAnglePicks, pick);
@@ -1390,7 +1390,7 @@ const App: React.FC = () => {
     const { candidates, error = null } = picks.pairs.length > 0 ? getEqualAnglePreview(net, picks) : { candidates: [] };
     setEqualAngleProblem(error);
     if (candidates.length > 0) applyEqualAngles(net, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
-  }, [applyEqualAngles, equalAnglePicks, net, pushHistory]);
+  }, [applyEqualAngles, equalAnglePicks, net, otherSettings.marksLikeHinges, pushHistory]);
 
   // The other shapes stay at hand until the net changes or the next pick is made.
   const equalAngleResult = activeTool === 'magnet' && lastMagnetAction?.equalAngles?.net === net ? lastMagnetAction.equalAngles : null;
@@ -2014,7 +2014,11 @@ const App: React.FC = () => {
     if (!picksPairs) {
       if (open > 0) return t('Equal hinge angles: group {group} has {hinges}. Press Enter when it is complete', { group, hinges: count(open, 'hinge') });
       if (group > 1) return t('Equal hinge angles: click the hinges of group {group}, or press Enter again if there are no more', { group });
-      if (!equalAngleResult) return t('Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of that kind)');
+      if (!equalAngleResult) {
+        return t(otherSettings.marksLikeHinges
+          ? 'Equal hinge angles: click a hinge to mark all of its kind (Ctrl+click: only this one)'
+          : 'Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of its kind)');
+      }
       const { candidates, index } = equalAngleResult;
       const angles = candidates[index].angles.map(angle => `${angle.toFixed(4)}°`).join(', ');
       return t('Equal hinge angles: {text}', { text: candidates.length > 1 ? t('{angles}  (← / → for the other shapes)', { angles }) : angles });
@@ -2023,7 +2027,7 @@ const App: React.FC = () => {
     return t(equalAngleTarget === 'edge'
       ? 'Equal hinge angles: click 2 edges that have to meet ({n}/2)'
       : 'Equal hinge angles: click 2 vertices that have to meet ({n}/2)', { n: waiting ? 1 : 0 });
-  }, [equalAnglePicks, equalAngleProblem, equalAngleResult, equalAngleTarget, language]);
+  }, [equalAnglePicks, equalAngleProblem, equalAngleResult, equalAngleTarget, language, otherSettings.marksLikeHinges]);
   const magnetInstruction = useMemo(() => {
     const confirmSuffix = magnetRequiresEnter ? ` ${t('Press Enter to apply.')}` : '';
     const validationError = currentMagnetRequestState.validationError;

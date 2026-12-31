@@ -34,7 +34,7 @@ const heading = 'tutorial-heading mb-0.5 text-[11px] font-semibold uppercase tra
 const keepFocus = (event: React.MouseEvent) => event.preventDefault();
 
 const describeFaces = ({ faces }: Solid, name: SolidName) => {
-  const names: Record<number, TextKey> = { 3: 'Triangles', 4: name === 'spikedTetrahedron' ? 'Trapezoids' : 'Squares', 5: 'Pentagons', 6: 'Hexagons' };
+  const names: Record<number, TextKey> = { 3: 'Triangles', 4: name === 'spikedTetrahedron' ? 'Trapezoids' : 'Squares', 5: 'Pentagons', 6: 'Hexagons', 7: 'Heptagons' };
   const sizes = faces.map(face => face.length);
   return [...new Set(sizes)].sort((a, b) => a - b).map(size => `${t(names[size])}: ${sizes.filter(other => other === size).length}`).join(', ');
 };
@@ -159,7 +159,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
               ))}
             </span>
           </div>
-          <p>{t('A puzzle for every tool, with Platonic, Archimedean and stranger solids. It takes about 20 minutes. You can stop at any time and continue later.')}</p>
+          <p>{t('A puzzle for every tool, with Platonic, Archimedean and stranger solids. It takes 20 to 40 minutes. You can stop at any time and continue later.')}</p>
           {Object.keys(state.net.faces).length > 0 && <p>{t('Your nets come back when you close the tutorial.')}</p>}
           <label className="flex items-center gap-2 text-xs text-gray-500">
             <input type="checkbox" checked={hides} onChange={event => setHides(event.target.checked)} />

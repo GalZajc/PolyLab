@@ -3,7 +3,8 @@
 // and <Settings> the name of a button as the interface shows it.
 import { Language, PolyNet, ShapeType, ToolName } from '../types';
 import { areTinyDeleted, createChain, createCutTriangle } from './tutorialChain';
-import { areAlike, areTogether, createArmedDodecahedron, foldArmedDodecahedron, hasSolid, NETS, SLANTED_TRIANGLE, SolidName } from './tutorialSolids';
+import { createIconSpikes } from './tutorialIcon';
+import { areAlike, areTogether, completeIcon, createArmedDodecahedron, foldArmedDodecahedron, hasSolid, haveMet, NETS, SLANTED_TRIANGLE, SolidName } from './tutorialSolids';
 import { TextKey } from './i18n';
 
 export interface TutorialState {
@@ -55,11 +56,11 @@ export interface TutorialStep {
 
 const EMPTY: PolyNet = { faces: {}, connections: [] };
 const FOLD_TOLERANCE = 0.5; // degrees
+const FEW_NETS = 5;
 
 const count = (net: PolyNet) => Object.keys(net.faces).length;
 const isFolded = (net: PolyNet, angle: number) => net.connections.length > 0 && net.connections.every(conn => Math.abs(Math.abs(conn.foldAngle) - angle) < FOLD_TOLERANCE);
-const isTube = (net: PolyNet) => areTogether(net, ['three-1', 2], ['three-2', 3]) && areTogether(net, ['three-1', 3], ['three-2', 2]);
-const isOneNet = (net: PolyNet) => !net.connections.some(conn => conn.separate);
+const hasFewNets = (net: PolyNet) => net.connections.filter(conn => conn.separate).length < FEW_NETS;
 
 export const TUTORIAL_STEPS: TutorialStep[] = [
   // ---- The interface ----
@@ -283,6 +284,10 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'truncatedTetrahedron',
     title: { en: 'Truncated tetrahedron', sl: 'Prisekani tetraeder' },
+    tool: {
+      en: 'The button beside the angle at the bottom copies its exact value for other hinges.',
+      sl: 'Gumb ob kotu spodaj kopira njegovo točno vrednost za druge pregibe.'
+    },
     task: {
       en: 'Build a truncated tetrahedron. You have everything you need for it.',
       sl: 'Sestavi prisekani tetraeder. Vse, kar potrebuješ zanj, že znaš.'
@@ -292,32 +297,53 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     goal: 'truncatedTetrahedron'
   },
   {
+    id: 'icosahedron',
+    title: { en: 'Icosahedron', sl: 'Ikozaeder' },
+    task: {
+      en: 'Build an icosahedron. A pentagon helps you to the angle, although it has none.',
+      sl: 'Sestavi ikozaeder. Do kota ti pomaga petkotnik, čeprav ga telo nima.'
+    },
+    scene: () => EMPTY,
+    show3D: true,
+    goal: 'icosahedron'
+  },
+  {
+    id: 'armedTetrahedron',
+    title: { en: 'Tetrahedron with arms', sl: 'Tetraeder s kraki' },
+    task: {
+      en: 'Build this body from 12 squares and 4 triangles.',
+      sl: 'Sestavi to telo iz 12 kvadratov in 4 trikotnikov.'
+    },
+    scene: () => EMPTY,
+    show3D: true,
+    goal: 'armedTetrahedron'
+  },
+  {
     id: 'vertices',
-    title: { en: 'Tube', sl: 'Cev' },
+    title: { en: 'Without a common corner', sl: 'Brez skupnega oglišča' },
     tool: {
-      en: '{magnetVertexTool} takes two hinges, then two corners that have to meet. It helps when the edges share no corner and {magnetTool} fails.',
-      sl: '{magnetVertexTool} vzame dva pregiba, nato dve oglišči, ki se morata stakniti. Pomaga, kadar robova nimata skupnega oglišča in {magnetTool} odpove.'
+      en: '{magnetVertexTool} takes two hinges, then two corners that have to meet.',
+      sl: '{magnetVertexTool} vzame dva pregiba, nato dve oglišči, ki se morata stakniti.'
     },
     task: {
-      en: 'Close the three squares into a tube.',
-      sl: 'Tri kvadrate zapri v cev.'
+      en: 'Fold both nets until the two polygons on the square touch.',
+      sl: 'Obe mreži prepogni tako, da se lika na kvadratu dotakneta.'
     },
-    scene: NETS.threeSquares,
+    scene: NETS.pairs,
     show3D: true,
-    isDone: ({ net }) => isTube(net),
+    isDone: ({ net }) => haveMet(net, 'upper-1', 'upper-2') && haveMet(net, 'lower-1', 'lower-2'),
     button: 'Open Magnet Modes'
   },
   {
-    id: 'tubes',
-    title: { en: 'Four tubes', sl: 'Štiri cevi' },
+    id: 'boxes',
+    title: { en: 'Three boxes', sl: 'Tri škatle' },
     task: {
-      en: 'Build this body. The tubes are open at the ends, and so is the middle.',
-      sl: 'Sestavi to telo. Cevi so na koncih odprte, sredina je prazna.'
+      en: 'Build this body. A shaft runs through its middle. Try {magnetTool} first: the last gap shows what {magnetVertexTool} is for.',
+      sl: 'Sestavi to telo. Po sredini ima jašek. Najprej poskusi z {magnetTool}: zadnja reža ti pokaže, čemu služi {magnetVertexTool}.'
     },
     scene: () => EMPTY,
-    keeps: isTube,
     show3D: true,
-    goal: 'tubes'
+    goal: 'boxes'
   },
   {
     id: 'edges',
@@ -336,27 +362,11 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     button: 'Open Magnet Modes'
   },
   {
-    id: 'icosahedron',
-    title: { en: 'Icosahedron', sl: 'Ikozaeder' },
-    tool: {
-      en: '{magnetEqualTool} turns all marked hinges by one angle. {Ctrl} + {click} marks all of a kind, {Enter} twice ends the marking, then come two edges that have to meet.',
-      sl: '{magnetEqualTool} vse označene pregibe zavrti za enak kot. {Ctrl} + {klik} označi vse iste vrste, dvakratni {Enter} konča označevanje, nato izbereš robova, ki se morata stakniti.'
-    },
-    task: {
-      en: 'Build an icosahedron.',
-      sl: 'Sestavi ikozaeder.'
-    },
-    scene: NETS.icosahedron,
-    show3D: true,
-    goal: 'icosahedron',
-    button: 'Open Magnet Modes'
-  },
-  {
     id: 'star',
     title: { en: 'Three solutions', sl: 'Tri rešitve' },
     tool: {
-      en: 'When there are several solutions, {←} and {→} go through them after {magnetEqualTool}.',
-      sl: 'Kadar je rešitev več, jih po {magnetEqualTool} menjaš z {←} in {→}.'
+      en: '{magnetEqualTool} finds one angle for many hinges. {click} on a hinge marks all of its kind, {Enter} twice ends the marking. Then pick two corners that have to meet. {←} and {→} show the other solutions.',
+      sl: '{magnetEqualTool} najde skupni kot za več pregibov. {klik} na pregib označi vse enake, dvakratni {Enter} konča označevanje. Nato izbereš dve oglišči, ki se morata stakniti. {←} in {→} pokažeta druge rešitve.'
     },
     task: {
       en: 'Seven triangles with equal angles close in three different shapes. Find the star.',
@@ -366,6 +376,44 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     show3D: true,
     goal: 'starPyramid',
     button: 'Open Magnet Modes'
+  },
+  {
+    id: 'greatDodecahedron',
+    title: { en: 'Crossing pentagons', sl: 'Prebodeni petkotniki' },
+    task: {
+      en: 'Turn twelve pentagons into this star. Five of them meet at every tip and pass through each other.',
+      sl: 'Iz dvanajstih petkotnikov sestavi to zvezdo. V vsaki konici se jih stakne pet in gredo drug skozi drugega.'
+    },
+    scene: NETS.greatDodecahedron,
+    show3D: true,
+    goal: 'greatDodecahedron'
+  },
+  {
+    id: 'antiprism',
+    title: { en: 'Twisted prism', sl: 'Zasukana prizma' },
+    tool: {
+      en: 'With {magnetEqualTool}, {Enter} ends one group of equal hinges and begins the next. After the last group press it twice.',
+      sl: 'Pri {magnetEqualTool} {Enter} konča eno skupino enakih pregibov in začne naslednjo. Po zadnji skupini ga pritisni dvakrat.'
+    },
+    task: {
+      en: 'Close this twisted prism. It has two different angles.',
+      sl: 'Zapri zasukano prizmo. Ima dva različna kota.'
+    },
+    scene: NETS.antiprism,
+    show3D: true,
+    goal: 'antiprism',
+    button: 'Open Magnet Modes'
+  },
+  {
+    id: 'snubCube',
+    title: { en: 'Snub cube', sl: 'Prirezana kocka' },
+    task: {
+      en: 'Build a snub cube. It has two different angles, too.',
+      sl: 'Sestavi prirezano kocko. Tudi ta ima dva različna kota.'
+    },
+    scene: NETS.snubCube,
+    show3D: true,
+    goal: 'snubCube'
   },
 
   // ---- Other polygons and several nets ----
@@ -402,37 +450,37 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     button: 'Open Link Modes'
   },
   {
-    id: 'molecule',
-    title: { en: 'Four icosahedra', sl: 'Štirje ikozaedri' },
+    id: 'icon',
+    title: { en: 'The body of the icon', sl: 'Telo z ikone' },
     tool: {
       en: '{netGroupsView} shows which nets belong together.',
       sl: '{netGroupsView} pokaže, katere mreže spadajo skupaj.'
     },
     task: {
-      en: 'Put an icosahedron with an opening on each of the four tubes. You have the first one.',
-      sl: 'Na vsako od štirih cevi pritrdi ikozaeder z odprtino. Prvega že imaš.'
+      en: 'Make one spike of each color and join the three where they meet in a corner. The other 59 then appear by themselves.',
+      sl: 'Sestavi po eno konico vsake barve in vse tri spoji tako, kot se stikajo v oglišču. Preostalih 59 se nato doda samih.'
     },
-    scene: NETS.moleculeParts,
+    scene: NETS.iconTriangles,
     show3D: true,
-    goal: 'molecule',
-    button: 'Open Link Modes'
+    goal: 'icon',
+    fold: completeIcon
   },
   {
     id: 'rearrange',
-    title: { en: 'Or is it?', sl: 'Ali pač?' },
+    title: { en: 'Fewer nets', sl: 'Manj mrež' },
     tool: {
       en: '{rearrangeNets} looks for the fewest nets. With its slider you get more nets that come out larger on the paper.',
       sl: '{rearrangeNets} poišče najmanjše število mrež. Z drsnikom dobiš več mrež, ki so na papirju večje.'
     },
     task: {
-      en: 'Turn this body into a single net.',
-      sl: 'To telo spravi v eno samo mrežo.'
+      en: 'The body now consists of 62 nets. Bring them down to at most five.',
+      sl: 'Telo je zdaj iz 62 mrež. Spravi ga v največ pet mrež.'
     },
-    scene: NETS.molecule,
-    keeps: net => !isOneNet(net) && hasSolid(net, 'molecule'),
+    scene: createIconSpikes,
+    keeps: net => !hasFewNets(net) && hasSolid(net, 'icon'),
     show3D: true,
-    goal: 'molecule',
-    isDone: ({ net }) => isOneNet(net) && hasSolid(net, 'molecule'),
+    goal: 'icon',
+    isDone: ({ net }) => hasFewNets(net) && hasSolid(net, 'icon'),
     button: 'Open Import Menu'
   },
 
@@ -448,8 +496,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       en: 'Open the print window.',
       sl: 'Odpri okno za tiskanje.'
     },
-    scene: NETS.molecule,
-    keeps: net => hasSolid(net, 'molecule'),
+    scene: NETS.icon,
+    keeps: net => hasFewNets(net) && hasSolid(net, 'icon'),
     isDone: ({ isPrinting }) => isPrinting,
     button: 'Print / Export'
   },
@@ -461,11 +509,11 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       sl: '<Fit> mrežo poveča do roba lista, <Optimize> jo še zasuče, <Arrange Nets> jih zloži več. <Glue Tabs> so za lepilo.'
     },
     task: {
-      en: 'Make the net as large as the paper allows.',
-      sl: 'Povečaj mrežo do roba lista.'
+      en: 'Make the nets as large as the paper allows.',
+      sl: 'Povečaj mreže do roba lista.'
     },
-    scene: NETS.molecule,
-    keeps: net => hasSolid(net, 'molecule'),
+    scene: NETS.icon,
+    keeps: net => hasFewNets(net) && hasSolid(net, 'icon'),
     isDone: (_, { pressed }) => pressed.has('Fit')
   },
   {
@@ -483,23 +531,6 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     button: 'Open Save Menu'
   },
 
-  // ---- The last one ----
-  {
-    id: 'snubCube',
-    title: { en: 'Snub cube', sl: 'Prirezana kocka' },
-    tool: {
-      en: 'With {magnetEqualTool}, {Enter} ends one group of equal hinges and begins the next.',
-      sl: 'Pri {magnetEqualTool} {Enter} konča eno skupino enakih pregibov in začne novo.'
-    },
-    task: {
-      en: 'Build a snub cube. It has two different angles.',
-      sl: 'Sestavi prirezano kocko. Ima dva različna kota.'
-    },
-    scene: NETS.snubCube,
-    show3D: true,
-    goal: 'snubCube',
-    button: 'Open Magnet Modes'
-  },
   {
     id: 'end',
     title: { en: 'That was everything', sl: 'To je vse' },

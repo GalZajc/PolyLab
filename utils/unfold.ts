@@ -1,12 +1,14 @@
 // Splits a polyhedron surface into as few flat, non-overlapping nets as it can find.
 //
-// The state is always valid: every net is a tree of faces laid out without overlaps. A move joins two faces across an
+// The state is always valid: every net is a tree of faces laid out without overlaps, and it nowhere touches itself, because such a
+// net cannot be cut out. Only faces that are joined around a common corner may meet there, with an open slit between them. A move joins two faces across an
 // edge that is currently cut and lays the moved part out at its new place. Faces that are in the way come loose and look
 // for another place. Simulated annealing on an energy that prefers few nets, and small nets that shrink further, decides
 // which moves to keep.
 
 // ---- Parameters ----
 const OVERLAP_TOLERANCE = 1e-3;      // depth that still counts as touching (a typical edge is 60 long)
+const TOUCH_TOLERANCE = 0.02;         // parts of a net closer than this touch
 const SIZE_EXPONENT = 0.35;          // energy of a net is (its share of faces)^exponent
 const START_TEMPERATURE = 0.05;
 const END_TEMPERATURE = 0.002;
@@ -59,6 +61,8 @@ export class Unfolder {
   // Position of face B in the frame of face A for every edge, as cos, sin, x, y; and the inverse.
   private readonly toB: Float64Array;
   private readonly toA: Float64Array;
+  /** For every corner the joinable edge that starts there, or -1. */
+  private readonly edgeAt: Int32Array;
   protected readonly incidentStart: Int32Array;
   protected readonly incident: Int32Array;
   protected readonly bodyOf: Int32Array;
@@ -105,6 +109,11 @@ export class Unfolder {
       this.writeAlignment(this.toA, e, b, eb, a, ea);
       degree[a] += 1;
       degree[b] += 1;
+    }
+    this.edgeAt = new Int32Array(faceStart[F]).fill(-1);
+    for (let e = 0; e < E; e += 1) {
+      this.edgeAt[faceStart[edges[4 * e]] + edges[4 * e + 1]] = e;
+      this.edgeAt[faceStart[edges[4 * e + 2]] + edges[4 * e + 3]] = e;
     }
     this.incidentStart = new Int32Array(F + 1);
     for (let f = 0; f < F; f += 1) this.incidentStart[f + 1] = this.incidentStart[f] + degree[f];
@@ -226,42 +235,102 @@ export class Unfolder {
     }
   }
 
-  protected facesOverlap(a: number, b: number): boolean {
+  /** Whether two faces of one net are in each other's way. `edge` is about to join two faces and counts as joined. */
+  protected facesCollide(a: number, b: number, edge: number): boolean {
     const p = this.place;
     const dx = p[4 * a + 2] - p[4 * b + 2];
     const dy = p[4 * a + 3] - p[4 * b + 3];
-    const reach = this.radius[a] + this.radius[b];
+    const reach = this.radius[a] + this.radius[b] + TOUCH_TOLERANCE;
     if (dx * dx + dy * dy >= reach * reach) return false;
-    const { facePartStart } = this.problem;
+    const { edges, problem: { facePartStart } } = this;
+    const areJoined = (edges[4 * edge] === a && edges[4 * edge + 2] === b) || (edges[4 * edge] === b && edges[4 * edge + 2] === a);
     for (let i = facePartStart[a]; i < facePartStart[a + 1]; i += 1) {
       for (let j = facePartStart[b]; j < facePartStart[b + 1]; j += 1) {
-        if (!this.partsSeparated(a, i, b, j) && !this.partsSeparated(b, j, a, i)) return true;
+        const gap = Math.max(this.getGap(a, i, b, j), this.getGap(b, j, a, i));
+        if (gap > TOUCH_TOLERANCE) continue;
+        if (gap < -OVERLAP_TOLERANCE) return true;
+        if (!areJoined && !this.meetAtCorner(a, i, b, j, edge)) return true;
       }
     }
     return false;
   }
 
-  // True when some side of convex part i keeps all of part j on its outside.
-  private partsSeparated(a: number, i: number, b: number, j: number): boolean {
+  // How far some side of convex part i keeps all of part j outside; negative if none does.
+  private getGap(a: number, i: number, b: number, j: number): number {
     const { faceStart, partStart, partCorners } = this.problem;
     const w = this.world;
     const [aFirst, bFirst] = [faceStart[a], faceStart[b]];
+    let widest = -Infinity;
     let prev = 2 * (aFirst + partCorners[partStart[i + 1] - 1]);
     for (let k = partStart[i]; k < partStart[i + 1]; k += 1) {
       const next = 2 * (aFirst + partCorners[k]);
       const ex = w[next] - w[prev];
       const ey = w[next + 1] - w[prev + 1];
-      const limit = OVERLAP_TOLERANCE * Math.sqrt(ex * ex + ey * ey);
-      let outside = true;
+      const length = Math.sqrt(ex * ex + ey * ey);
+      const limit = -widest * length;
+      let deepest = -Infinity;
       for (let l = partStart[j]; l < partStart[j + 1]; l += 1) {
         const q = 2 * (bFirst + partCorners[l]);
-        if (ex * (w[q + 1] - w[prev + 1]) - ey * (w[q] - w[prev]) > limit) {
-          outside = false;
-          break;
+        const depth = ex * (w[q + 1] - w[prev + 1]) - ey * (w[q] - w[prev]);
+        if (depth > deepest) {
+          deepest = depth;
+          if (depth >= limit) break;
         }
       }
-      if (outside) return true;
+      if (deepest < limit) {
+        widest = -deepest / length;
+        if (widest > TOUCH_TOLERANCE) return widest;
+      }
       prev = next;
+    }
+    return widest;
+  }
+
+  /** Whether two touching parts only share a corner around which their faces are joined, and the slit between them is open. */
+  private meetAtCorner(a: number, i: number, b: number, j: number, edge: number): boolean {
+    const { faceStart, partStart, partCorners } = this.problem;
+    const w = this.world;
+    const cornerOf = (face: number, part: number, k: number) => {
+      const count = partStart[part + 1] - partStart[part];
+      return faceStart[face] + partCorners[partStart[part] + (k + count) % count];
+    };
+    for (let k = 0; k < partStart[i + 1] - partStart[i]; k += 1) {
+      const p = cornerOf(a, i, k);
+      for (let l = 0; l < partStart[j + 1] - partStart[j]; l += 1) {
+        const q = cornerOf(b, j, l);
+        if (Math.hypot(w[2 * p] - w[2 * q], w[2 * p + 1] - w[2 * q + 1]) > TOUCH_TOLERANCE || !this.areAroundCorner(p, a, q, b, edge)) continue;
+        // Two sides on one line would be a cut without any width.
+        return [-1, 1].every(m => [-1, 1].every(n => {
+          const [r, s] = [cornerOf(a, i, k + m), cornerOf(b, j, l + n)];
+          const [ux, uy, vx, vy] = [w[2 * r] - w[2 * p], w[2 * r + 1] - w[2 * p + 1], w[2 * s] - w[2 * q], w[2 * s + 1] - w[2 * q + 1]];
+          const [u, v] = [Math.hypot(ux, uy), Math.hypot(vx, vy)];
+          return ux * vx + uy * vy < 0 || Math.abs(ux * vy - uy * vx) / Math.max(u, v) > TOUCH_TOLERANCE;
+        }));
+      }
+    }
+    return false;
+  }
+
+  /** Whether joined edges lead around corner p of face a to corner q of face b. */
+  private areAroundCorner(p: number, a: number, q: number, b: number, extraEdge: number): boolean {
+    const { edges, edgeAt, joined, problem: { faceStart } } = this;
+    for (const side of [0, 1]) { // over the edge that starts at the corner, or the one that ends there
+      let [corner, face] = [p, a];
+      for (let steps = 0; steps < this.faceCount; steps += 1) {
+        const first = faceStart[face];
+        const count = faceStart[face + 1] - first;
+        const at = side ? first + (corner - first + count - 1) % count : corner;
+        const edge = edgeAt[at];
+        if (edge < 0 || (joined[edge] === 0 && edge !== extraEdge)) break;
+        const isA = edges[4 * edge] === face && edges[4 * edge + 1] === at - first;
+        const next = isA ? edges[4 * edge + 2] : edges[4 * edge];
+        const nextEdge = isA ? edges[4 * edge + 3] : edges[4 * edge + 1];
+        const nextCount = faceStart[next + 1] - faceStart[next];
+        corner = faceStart[next] + (side ? nextEdge : (nextEdge + 1) % nextCount);
+        face = next;
+        if (corner === q && face === b) return true;
+        if (corner === p) break;
+      }
     }
     return false;
   }
@@ -372,7 +441,7 @@ export class Unfolder {
     this.moves = 1;
   }
 
-  // Joins two whole nets when they fit without any overlap.
+  // Joins two whole nets when they fit.
   private tryJoin(edge: number): boolean {
     let fixed = this.edges[4 * edge];
     let moving = this.edges[4 * edge + 2];
@@ -380,7 +449,7 @@ export class Unfolder {
     const target = this.walk(fixed, -1, false);
     this.placeNextTo(moving, fixed, edge);
     const part = this.walk(moving, -1, true);
-    for (const face of part) for (const other of target) if (this.facesOverlap(face, other)) return false;
+    for (const face of part) for (const other of target) if (this.facesCollide(face, other, edge)) return false;
 
     const net = this.netOf[fixed];
     const oldNet = this.netOf[moving];
@@ -478,7 +547,7 @@ export class Unfolder {
     const blocked = new Set<number>();
     for (let i = 0; i < target.length; i += 1) {
       for (const face of part) {
-        if (this.facesOverlap(face, target[i])) {
+        if (this.facesCollide(face, target[i], edge)) {
           if (i === 0) {
             this.revert(undo, energyBefore);
             return;

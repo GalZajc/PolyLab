@@ -4,6 +4,7 @@ import { Language } from '../types';
 export interface OtherSettings {
   language: Language;
   showMagnetGuides: boolean;
+  marksLikeHinges: boolean; // with one click of the magnet for equal angles; Ctrl+click does the opposite
   backgroundClickExitsTool: boolean;
   hideRegularPolygonButtons: boolean;
   hide3DButton: boolean;
@@ -24,6 +25,7 @@ export interface OtherSettings {
 export const DEFAULT_OTHER_SETTINGS: OtherSettings = {
   language: 'en',
   showMagnetGuides: true,
+  marksLikeHinges: true,
   backgroundClickExitsTool: false,
   hideRegularPolygonButtons: false,
   hide3DButton: false,
