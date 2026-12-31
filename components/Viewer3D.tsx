@@ -607,6 +607,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   const lastStoredTargetRef = useRef<THREE.Vector3 | null>(null);
   const lastEmptyClickTimeRef = useRef(0);
   const middlePointerStateRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const wasPannedRef = useRef(false); // whether the wheel moved the view when it was last pressed
   const [isPanning, setIsPanning] = React.useState(false);
   const [hoveredMagnetVertex, setHoveredMagnetVertex] = React.useState<{ faceId: string; vertexIndex: number } | null>(null);
   const [hoveredMagnetGuideIndex, setHoveredMagnetGuideIndex] = React.useState<number | null>(null);
@@ -794,8 +795,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   useEffect(() => () => restoreControlsRef.current?.(), []);
 
   useEffect(() => {
-    const controls = controlsRef.current;
-    if (!controls) return;
+    if (!controls) return; // it is there only after the view has opened
 
     const handleChange = () => {
       if (!rootId || !controls.target) return;
@@ -811,7 +811,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     return () => {
       controls.removeEventListener('change', handleChange);
     };
-  }, [rootId]);
+  }, [controls, rootId]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -849,6 +849,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     };
 
     const handlePointerUp = () => {
+      if (middlePointerStateRef.current) wasPannedRef.current = middlePointerStateRef.current.moved;
       middlePointerStateRef.current = null;
       setIsPanning(false);
     };
@@ -1002,7 +1003,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
   const latestHandlers = {
     hoverFace: (faceId: string | null) => setHoveredFaceId?.(faceId),
     selectFace: onSelectFace,
-    pivotFace: (faceId: string) => onRequestPivotFace?.(faceId),
+    pivotFace: (faceId: string) => {
+      // A face does not notice every drag: the mouse may have left it before the first move.
+      if (!wasPannedRef.current) onRequestPivotFace?.(faceId);
+    },
     hoverEdge: (edge: { faceId: string; edgeIndex: number } | null) => {
       if (!picksMagnetVertices) setHoveredEdge?.(edge);
     },

@@ -54,6 +54,10 @@ body {
   }
 }
 
+.ui-theme-dark .tutorial-heading {
+  color: #60a5fa;
+}
+
 .tutorial-flash {
   outline: 5px solid transparent;
   animation: tutorial-flash 0.4s ease-in-out infinite alternate;

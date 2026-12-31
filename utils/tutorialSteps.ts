@@ -1,8 +1,8 @@
-// What the tutorial teaches, step by step. A step says what a tool does and sets a puzzle that the tools before it cannot solve;
+// What the tutorial teaches, step by step. A step says what the new tool does and, apart from that, sets a task that the tools before it cannot solve;
 // how to solve it is left to the user. In the texts {magnetTool} is the current shortcut of that action, {Enter} a key that never changes,
 // and <Settings> the name of a button as the interface shows it.
 import { Language, PolyNet, ShapeType, ToolName } from '../types';
-import { areExtrasDeleted, createChain } from './tutorialChain';
+import { areTinyDeleted, createChain, createCutTriangle } from './tutorialChain';
 import { areAlike, areTogether, createArmedDodecahedron, foldArmedDodecahedron, hasSolid, NETS, SLANTED_TRIANGLE, SolidName } from './tutorialSolids';
 import { TextKey } from './i18n';
 
@@ -27,12 +27,19 @@ export interface StepProgress {
 export interface TutorialStep {
   id: string;
   title: Record<Language, string>;
-  text: Record<Language, string>;
+  /** What the new tool does. */
+  tool?: Record<Language, string>;
+  /** What is to be done. */
+  task?: Record<Language, string>;
+  /** Neither of them. */
+  note?: Record<Language, string>;
   /** The net on the canvas when the step begins. Without it the canvas stays as it is. */
   scene?: () => PolyNet;
   /** The net of the step before is used instead if it fits. */
   keeps?: (net: PolyNet) => boolean;
   show3D?: boolean;
+  /** The 2D view is covered. */
+  only3D?: boolean;
   /** The picture shows this solid, and without isDone the step is done when it is folded. */
   goal?: SolidName;
   /** A flat net beside the solid. */
@@ -59,7 +66,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'here',
     title: { en: 'The tutorial is here', sl: 'Tu poteka vodnik' },
-    text: {
+    note: {
       en: 'Drag this window wherever it suits you. Buttons in the left toolbar are circled in yellow when their turn comes.',
       sl: 'Okence premakni, kamor ti ustreza. Gumbi v levi letvi bodo rumeno obkroženi, ko bodo na vrsti.'
     },
@@ -68,9 +75,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'look',
     title: { en: 'Light or dark', sl: 'Svetlo ali temno' },
-    text: {
+    tool: {
       en: '<Settings>, <Dark Mode>: the colors of the menus, both views and the paper.',
       sl: '<Settings>, <Dark Mode>: barve menijev, obeh pogledov in papirja.'
+    },
+    task: {
+      en: 'Open these settings.',
+      sl: 'Odpri te nastavitve.'
     },
     isDone: (_, { openSection }) => openSection === 'appearance',
     button: 'Settings'
@@ -78,9 +89,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'shortcuts',
     title: { en: 'Shortcuts', sl: 'Bližnjice' },
-    text: {
+    tool: {
       en: '<Settings>, <Shortcuts>: all of them, and a click changes one.',
       sl: '<Settings>, <Shortcuts>: tu so vse, s klikom jih spremeniš.'
+    },
+    task: {
+      en: 'Open the list of shortcuts.',
+      sl: 'Odpri seznam bližnjic.'
     },
     isDone: (_, { openSection }) => openSection === 'shortcuts',
     button: 'Settings'
@@ -90,9 +105,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'place',
     title: { en: 'Polygons', sl: 'Liki' },
-    text: {
-      en: '{3} to {9} give regular polygons, a click puts them down, and edges snap together. Join two squares.',
-      sl: '{3} do {9} so pravilni večkotniki, klik jih postavi, robovi se sami primejo. Spoji dva kvadrata.'
+    tool: {
+      en: '{3} to {9} give regular polygons. A click puts them down, and edges snap together.',
+      sl: '{3} do {9} so pravilni večkotniki. Klik jih postavi, robovi se sami primejo.'
+    },
+    task: {
+      en: 'Join two squares.',
+      sl: 'Spoji dva kvadrata.'
     },
     scene: () => EMPTY,
     show3D: false,
@@ -102,9 +121,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'fold',
     title: { en: 'Fold', sl: 'Prepogni' },
-    text: {
-      en: '{toggle3D} shows 3D, {cancel} drops the polygon in your hand. A clicked edge has its angle at the bottom: make it 90.',
-      sl: '{toggle3D} pokaže 3D, {cancel} odloži lik iz roke. Kot kliknjenega roba je spodaj: naj bo 90.'
+    tool: {
+      en: '{toggle3D} shows 3D, {cancel} drops the polygon in your hand. The angle of a clicked edge is at the bottom.',
+      sl: '{toggle3D} pokaže 3D, {cancel} odloži lik iz roke. Kot kliknjenega roba je spodaj.'
+    },
+    task: {
+      en: 'Show 3D and fold the edge between the squares by 90°.',
+      sl: 'Pokaži 3D in rob med kvadratoma prepogni za 90°.'
     },
     scene: NETS.twoSquares,
     keeps: net => net.connections.length > 0,
@@ -113,9 +136,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'cube',
     title: { en: 'Cube', sl: 'Kocka' },
-    text: {
-      en: '{Ctrl} + click selects several edges. The wheel zooms, and dragging with it pressed moves the canvas.',
-      sl: '{Ctrl} + klik izbere več robov. S koleščkom povečuješ, z vlečenjem s pritisnjenim koleščkom pa premikaš površino.'
+    tool: {
+      en: '{Ctrl} + click selects several edges.',
+      sl: '{Ctrl} + klik izbere več robov.'
+    },
+    task: {
+      en: 'Build a cube.',
+      sl: 'Sestavi kocko.'
     },
     scene: () => EMPTY,
     keeps: net => net.connections.length > 0,
@@ -125,9 +152,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'undo',
     title: { en: 'Delete and undo', sl: 'Izbriši in razveljavi' },
-    text: {
-      en: '{deleteSelection} deletes, {undo} undoes, {redo} does it again. Remove a face and get it back.',
-      sl: '{deleteSelection} izbriše, {undo} razveljavi, {redo} ponovi. Odstrani ploskev in jo vrni.'
+    tool: {
+      en: '{deleteSelection} deletes, {undo} undoes, {redo} does it again.',
+      sl: '{deleteSelection} izbriše, {undo} razveljavi, {redo} ponovi.'
+    },
+    task: {
+      en: 'Remove a face and get it back.',
+      sl: 'Odstrani ploskev in jo vrni.'
     },
     scene: NETS.foldedCube,
     keeps: net => hasSolid(net, 'cube'),
@@ -135,22 +166,46 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     isDone: ({ net }, { start, fewestFaces }) => fewestFaces < count(start) && count(net) === count(start)
   },
   {
+    id: 'zoom',
+    title: { en: 'Tiny squares', sl: 'Drobni kvadratki' },
+    tool: {
+      en: 'The wheel zooms towards the mouse, and dragging with it pressed moves the canvas.',
+      sl: 'Kolesce približuje k miški, vlečenje s pritisnjenim koleščkom pa premika površino.'
+    },
+    task: {
+      en: 'Delete the three tiny squares that hold the shapes together.',
+      sl: 'Izbriši tri drobne kvadratke, ki povezujejo like.'
+    },
+    scene: createCutTriangle,
+    show3D: false,
+    isDone: ({ net }, { start }) => areTinyDeleted(net, start)
+  },
+  {
     id: 'pivot',
     title: { en: 'Chain', sl: 'Veriga' },
-    text: {
-      en: 'Wherever two rings meet there are two tiny red squares, six in all. Delete them. In 3D the wheel zooms towards the pivot, a wheel click on a face puts the pivot there, and dragging with the wheel pressed moves it. <Settings>, <Other Settings> can always keep it in the centroid of the net.',
-      sl: 'Kjer se stikata dva obroča, sta dva drobna rdeča kvadratka, skupaj jih je šest. Izbriši jih. V 3D kolesce približuje k obračališču, klik s koleščkom na ploskev ga postavi vanjo, vlečenje s pritisnjenim koleščkom pa ga premakne. <Settings>, <Other Settings>: lahko je tudi vedno v težišču mreže.'
+    tool: {
+      en: 'In 3D the wheel zooms towards the pivot. A wheel click on a face puts the pivot there, and dragging with the wheel pressed moves it. <Settings>, <Other Settings> can always keep it in the centroid of the net.',
+      sl: 'V 3D kolesce približuje k obračališču. Klik s koleščkom na ploskev ga postavi vanjo, vlečenje s pritisnjenim koleščkom pa ga premakne. <Settings>, <Other Settings>: lahko je tudi vedno v težišču mreže.'
+    },
+    task: {
+      en: 'Delete the tiny square faces where the rings meet.',
+      sl: 'Izbriši drobne kvadratne ploskve v stikih obročev.'
     },
     scene: createChain,
     show3D: true,
-    isDone: ({ net }, { start }) => areExtrasDeleted(net, start)
+    only3D: true,
+    isDone: ({ net }, { start }) => areTinyDeleted(net, start)
   },
   {
     id: 'link',
     title: { en: 'Glue', sl: 'Zlepi' },
-    text: {
-      en: '{linkTool} glues two edges. All angles of a dodecahedron are equal.',
-      sl: '{linkTool} zlepi dva roba. Vsi koti dodekaedra so enaki.'
+    tool: {
+      en: '{linkTool} glues two nets along a common edge.',
+      sl: '{linkTool} zlepi dve mreži prek skupnega roba.'
+    },
+    task: {
+      en: 'Build a dodecahedron.',
+      sl: 'Sestavi dodekaeder.'
     },
     scene: NETS.bowls,
     show3D: true,
@@ -160,9 +215,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'turn',
     title: { en: 'Turn and mirror', sl: 'Zasuči in zrcali' },
-    text: {
-      en: '{rotateTool} turns with {←} and {→}, {reflectTool} mirrors. Make both nets alike.',
-      sl: '{rotateTool} vrti z {←} in {→}, {reflectTool} zrcali. Naj bosta mreži enaki.'
+    tool: {
+      en: '{rotateTool} turns with {←} and {→}, {reflectTool} mirrors.',
+      sl: '{rotateTool} vrti z {←} in {→}, {reflectTool} zrcali.'
+    },
+    task: {
+      en: 'Make both nets alike.',
+      sl: 'Naredi, da bosta mreži enaki.'
     },
     scene: NETS.hooks,
     isDone: ({ net }) => areAlike(net),
@@ -171,9 +230,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'copy',
     title: { en: 'Dodecahedron with arms', sl: 'Dodekaeder s kraki' },
-    text: {
-      en: '{lassoTool} selects a part, {copy} copies it. Lay out this net or any other of this body. When it is right, it folds by itself.',
-      sl: '{lassoTool} izbere del mreže, {copy} ga kopira. Sestavi to ali katero drugo mrežo tega telesa. Ko bo prava, se bo sama prepognila.'
+    tool: {
+      en: '{lassoTool} selects a part of a net, {copy} copies it.',
+      sl: '{lassoTool} izbere del mreže, {copy} ga kopira.'
+    },
+    task: {
+      en: 'Lay out this net or any other of this body. When it is right, it folds by itself.',
+      sl: 'Sestavi to ali katero drugo mrežo tega telesa. Ko bo prava, se bo sama prepognila.'
     },
     scene: () => EMPTY,
     show3D: false,
@@ -185,9 +248,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'bucket',
     title: { en: 'Color', sl: 'Barva' },
-    text: {
+    tool: {
       en: '{bucketTool} colors all faces of the same shape.',
       sl: '{bucketTool} pobarva vse ploskve enake oblike.'
+    },
+    task: {
+      en: 'Give all squares or all pentagons another color.',
+      sl: 'Prebarvaj vse kvadrate ali vse petkotnike.'
     },
     scene: () => createArmedDodecahedron(true),
     keeps: net => hasSolid(net, 'armedDodecahedron'),
@@ -200,9 +267,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'magnet',
     title: { en: 'Magnet', sl: 'Magnet' },
-    text: {
-      en: 'What are the angles here? {magnetTool} finds them from two edges that have to meet. {Enter} confirms.',
-      sl: 'Kolikšna sta tu kota? {magnetTool} ju najde iz dveh robov, ki se morata stakniti. {Enter} potrdi.'
+    tool: {
+      en: '{magnetTool} finds the angles from two edges that have to meet. {Enter} confirms.',
+      sl: '{magnetTool} najde kote iz dveh robov, ki se morata stakniti. {Enter} potrdi.'
+    },
+    task: {
+      en: 'Close the gap between the pentagon and the square.',
+      sl: 'Zapri režo med petkotnikom in kvadratom.'
     },
     scene: NETS.corner,
     show3D: true,
@@ -212,9 +283,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'truncatedTetrahedron',
     title: { en: 'Truncated tetrahedron', sl: 'Prisekani tetraeder' },
-    text: {
-      en: 'You have everything you need for it.',
-      sl: 'Vse, kar potrebuješ zanj, že znaš.'
+    task: {
+      en: 'Build a truncated tetrahedron. You have everything you need for it.',
+      sl: 'Sestavi prisekani tetraeder. Vse, kar potrebuješ zanj, že znaš.'
     },
     scene: () => EMPTY,
     show3D: true,
@@ -223,9 +294,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'vertices',
     title: { en: 'Tube', sl: 'Cev' },
-    text: {
-      en: 'Three squares, but no two edges for {magnetTool}: the ones that have to meet share no corner. {magnetVertexTool} takes two hinges, then two corners.',
-      sl: 'Trije kvadrati, a {magnetTool} odpove: robova, ki se morata stakniti, nimata skupnega oglišča. {magnetVertexTool} vzame dva pregiba, nato dve oglišči.'
+    tool: {
+      en: '{magnetVertexTool} takes two hinges, then two corners that have to meet. It helps when the edges share no corner and {magnetTool} fails.',
+      sl: '{magnetVertexTool} vzame dva pregiba, nato dve oglišči, ki se morata stakniti. Pomaga, kadar robova nimata skupnega oglišča in {magnetTool} odpove.'
+    },
+    task: {
+      en: 'Close the three squares into a tube.',
+      sl: 'Tri kvadrate zapri v cev.'
     },
     scene: NETS.threeSquares,
     show3D: true,
@@ -235,9 +310,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'tubes',
     title: { en: 'Four tubes', sl: 'Štiri cevi' },
-    text: {
-      en: 'The tubes are open at the ends, and so is the middle.',
-      sl: 'Cevi so na koncih odprte, sredina je prazna.'
+    task: {
+      en: 'Build this body. The tubes are open at the ends, and so is the middle.',
+      sl: 'Sestavi to telo. Cevi so na koncih odprte, sredina je prazna.'
     },
     scene: () => EMPTY,
     keeps: isTube,
@@ -247,9 +322,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'edges',
     title: { en: 'Does it really fit?', sl: 'Se res izide?' },
-    text: {
-      en: 'In both bodies the decagons seem to meet along an edge, but one of them only comes close. {magnetEdgeTool} checks whole edges: two hinges, {Enter}, two edges. Close the real one.',
-      sl: 'Pri obeh telesih se zdi, da se desetkotnika stakneta v robu, a eno le za las zgreši. {magnetEdgeTool} preveri cela robova: dva pregiba, {Enter}, dva robova. Zapri pravo telo.'
+    tool: {
+      en: '{magnetEdgeTool} checks whether whole edges meet: two hinges, {Enter}, two edges.',
+      sl: '{magnetEdgeTool} preveri, ali se robova res ujemata: dva pregiba, {Enter}, dva robova.'
+    },
+    task: {
+      en: 'In both bodies the decagons seem to meet along an edge, but one of them only comes close. Close the real one.',
+      sl: 'Pri obeh telesih se zdi, da se desetkotnika stakneta v robu, a eno le za las zgreši. Zapri pravo telo.'
     },
     scene: NETS.decagons,
     show3D: true,
@@ -259,9 +338,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'icosahedron',
     title: { en: 'Icosahedron', sl: 'Ikozaeder' },
-    text: {
-      en: 'Five faces at every corner are too many for the other magnets. {magnetEqualTool} turns all marked hinges by one angle. {Ctrl} + click marks all of a kind, {Enter} twice ends the marking, then come two edges that have to meet.',
-      sl: 'Pet ploskev v oglišču je za druge magnete preveč. {magnetEqualTool} vse označene pregibe zavrti za enak kot. {Ctrl} + klik označi vse iste vrste, dvakratni {Enter} konča označevanje, nato izbereš robova, ki se morata stakniti.'
+    tool: {
+      en: '{magnetEqualTool} turns all marked hinges by one angle. {Ctrl} + click marks all of a kind, {Enter} twice ends the marking, then come two edges that have to meet.',
+      sl: '{magnetEqualTool} vse označene pregibe zavrti za enak kot. {Ctrl} + klik označi vse iste vrste, dvakratni {Enter} konča označevanje, nato izbereš robova, ki se morata stakniti.'
+    },
+    task: {
+      en: 'Build an icosahedron.',
+      sl: 'Sestavi ikozaeder.'
     },
     scene: NETS.icosahedron,
     show3D: true,
@@ -271,9 +354,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'star',
     title: { en: 'Three solutions', sl: 'Tri rešitve' },
-    text: {
-      en: 'Seven triangles with equal angles close in three different shapes. After {magnetEqualTool}, {←} and {→} go through them. Find the star.',
-      sl: 'Sedem trikotnikov z enakimi koti se zapre v tri različne oblike. Po {magnetEqualTool} jih menjaš z {←} in {→}. Poišči zvezdo.'
+    tool: {
+      en: 'When there are several solutions, {←} and {→} go through them after {magnetEqualTool}.',
+      sl: 'Kadar je rešitev več, jih po {magnetEqualTool} menjaš z {←} in {→}.'
+    },
+    task: {
+      en: 'Seven triangles with equal angles close in three different shapes. Find the star.',
+      sl: 'Sedem trikotnikov z enakimi koti se zapre v tri različne oblike. Poišči zvezdo.'
     },
     scene: NETS.star,
     show3D: true,
@@ -285,9 +372,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'shapes',
     title: { en: 'Tall pyramid', sl: 'Visoka piramida' },
-    text: {
-      en: `<Arbitrary Triangle> has sides of your choice, here ${SLANTED_TRIANGLE.join(', ')}. More such shapes are below it.`,
-      sl: `<Arbitrary Triangle> ima poljubne stranice, tu ${SLANTED_TRIANGLE.join('; ').replace(/\./g, ',')}. Pod njim je še več takih likov.`
+    tool: {
+      en: '<Arbitrary Triangle> has sides of your choice. More such shapes are below it.',
+      sl: '<Arbitrary Triangle> ima poljubne stranice. Pod njim je še več takih likov.'
+    },
+    task: {
+      en: `Build this pyramid. The sides of its triangles are ${SLANTED_TRIANGLE.join(', ')}.`,
+      sl: `Sestavi to piramido. Stranice njenih trikotnikov so ${SLANTED_TRIANGLE.join('; ').replace(/\./g, ',')}.`
     },
     scene: () => EMPTY,
     show3D: true,
@@ -297,9 +388,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'linkNets',
     title: { en: 'One net is not enough', sl: 'Ena mreža ne zadošča' },
-    text: {
-      en: 'This body has no single net without overlaps, and that is proven. {linkNetsTool} joins two edges in 3D only. Put the last spike in place.',
-      sl: 'Za to telo dokazano ni ene same mreže brez prekrivanja. {linkNetsTool} robova spoji samo v 3D. Vstavi še zadnjo konico.'
+    tool: {
+      en: '{linkNetsTool} joins two edges in 3D only. In 2D the nets stay apart.',
+      sl: '{linkNetsTool} robova spoji samo v 3D. V 2D mreži ostaneta ločeni.'
+    },
+    task: {
+      en: 'Put the last spike in place. It is proven that this body has no single net without overlaps.',
+      sl: 'Vstavi še zadnjo konico. Dokazano je, da to telo nima ene same mreže brez prekrivanja.'
     },
     scene: NETS.spikedTetrahedron,
     show3D: true,
@@ -309,9 +404,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'molecule',
     title: { en: 'Four icosahedra', sl: 'Štirje ikozaedri' },
-    text: {
-      en: 'Your four tubes, and an icosahedron with an opening. {netGroupsView} shows which nets belong together.',
-      sl: 'Tvoje štiri cevi in ikozaeder z odprtino. {netGroupsView} pokaže, katere mreže spadajo skupaj.'
+    tool: {
+      en: '{netGroupsView} shows which nets belong together.',
+      sl: '{netGroupsView} pokaže, katere mreže spadajo skupaj.'
+    },
+    task: {
+      en: 'Put an icosahedron with an opening on each of the four tubes. You have the first one.',
+      sl: 'Na vsako od štirih cevi pritrdi ikozaeder z odprtino. Prvega že imaš.'
     },
     scene: NETS.moleculeParts,
     show3D: true,
@@ -321,9 +420,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'rearrange',
     title: { en: 'Or is it?', sl: 'Ali pač?' },
-    text: {
-      en: 'Would a single net do for this one? {rearrangeNets} looks for the fewest. With its slider you get more nets that come out larger on the paper.',
-      sl: 'Bi tu zadoščala ena sama mreža? {rearrangeNets} poišče najmanjše število. Z drsnikom dobiš več mrež, ki so na papirju večje.'
+    tool: {
+      en: '{rearrangeNets} looks for the fewest nets. With its slider you get more nets that come out larger on the paper.',
+      sl: '{rearrangeNets} poišče najmanjše število mrež. Z drsnikom dobiš več mrež, ki so na papirju večje.'
+    },
+    task: {
+      en: 'Turn this body into a single net.',
+      sl: 'To telo spravi v eno samo mrežo.'
     },
     scene: NETS.molecule,
     keeps: net => !isOneNet(net) && hasSolid(net, 'molecule'),
@@ -337,9 +440,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'print',
     title: { en: 'Print', sl: 'Natisni' },
-    text: {
+    tool: {
       en: '{print} prints the selected faces, or everything, in true size.',
       sl: '{print} natisne izbrane ploskve ali vse, v pravi velikosti.'
+    },
+    task: {
+      en: 'Open the print window.',
+      sl: 'Odpri okno za tiskanje.'
     },
     scene: NETS.molecule,
     keeps: net => hasSolid(net, 'molecule'),
@@ -349,9 +456,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'paper',
     title: { en: 'Fill the paper', sl: 'Zapolni list' },
-    text: {
+    tool: {
       en: '<Fit> makes the net as large as the paper allows, <Optimize> also turns it, <Arrange Nets> packs several. <Glue Tabs> are for the glue.',
       sl: '<Fit> mrežo poveča do roba lista, <Optimize> jo še zasuče, <Arrange Nets> jih zloži več. <Glue Tabs> so za lepilo.'
+    },
+    task: {
+      en: 'Make the net as large as the paper allows.',
+      sl: 'Povečaj mrežo do roba lista.'
     },
     scene: NETS.molecule,
     keeps: net => hasSolid(net, 'molecule'),
@@ -360,9 +471,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'files',
     title: { en: 'Files', sl: 'Datoteke' },
-    text: {
-      en: '{save} saves, {open} opens. {importMesh} unfolds a 3D model such as STL or OBJ, {exportMesh} exports the points and faces, for Mathematica even exactly. Look at the export.',
-      sl: '{save} shrani, {open} odpre. {importMesh} razgrne 3D model, na primer STL ali OBJ, {exportMesh} izvozi točke in ploskve, za Mathematico tudi točno. Poglej izvoz.'
+    tool: {
+      en: '{save} saves, {open} opens. {importMesh} unfolds a 3D model such as STL or OBJ, {exportMesh} exports the points and faces, for Mathematica even exactly.',
+      sl: '{save} shrani, {open} odpre. {importMesh} razgrne 3D model, na primer STL ali OBJ, {exportMesh} izvozi točke in ploskve, za Mathematico tudi točno.'
+    },
+    task: {
+      en: 'Open the export window.',
+      sl: 'Odpri okno za izvoz.'
     },
     isDone: ({ isExporting }) => isExporting,
     button: 'Open Save Menu'
@@ -372,9 +487,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'snubCube',
     title: { en: 'Snub cube', sl: 'Prirezana kocka' },
-    text: {
-      en: 'It has two different angles, and no other magnet can find them. With {magnetEqualTool}, {Enter} ends one group of equal hinges and begins the next.',
-      sl: 'Ima dva različna kota in noben drug magnet ju ne najde. Pri {magnetEqualTool} {Enter} konča eno skupino enakih pregibov in začne novo.'
+    tool: {
+      en: 'With {magnetEqualTool}, {Enter} ends one group of equal hinges and begins the next.',
+      sl: 'Pri {magnetEqualTool} {Enter} konča eno skupino enakih pregibov in začne novo.'
+    },
+    task: {
+      en: 'Build a snub cube. It has two different angles.',
+      sl: 'Sestavi prirezano kocko. Ima dva različna kota.'
     },
     scene: NETS.snubCube,
     show3D: true,
@@ -384,7 +503,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'end',
     title: { en: 'That was everything', sl: 'To je vse' },
-    text: {
+    note: {
       en: 'The tutorial stays in <Settings>.',
       sl: 'Vodnik ostane v meniju <Settings>.'
     },

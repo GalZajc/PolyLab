@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { Language, PolyNet } from '../types';
 import { t, TextKey } from '../utils/i18n';
@@ -20,8 +20,8 @@ interface TutorialProps {
   language: Language;
   onLanguageChange: (language: Language) => void;
   shortcuts: Record<ShortcutAction, ShortcutDefinition>;
-  /** Puts a net on the canvas and closes the dialogs, or only shows or hides the 3D view. */
-  onScene: (net: PolyNet | null, show3D: boolean | undefined) => void;
+  /** Puts a net on the canvas and closes the dialogs, or only shows or hides the 3D view. With only3D the canvas is covered. */
+  onScene: (net: PolyNet | null, show3D: boolean | undefined, only3D?: boolean) => void;
   onClose: () => void;
 }
 
@@ -29,6 +29,7 @@ const FLAGS = [['sl', 'Slovenščina'], ['en', 'English']] as const;
 const button = 'rounded-lg px-3 py-1.5 text-sm font-medium';
 const plainButton = `${button} menu-hover border border-gray-300 text-gray-700 hover:bg-gray-100`;
 const mainButton = `${button} bg-blue-600 text-white hover:bg-blue-700`;
+const heading = 'tutorial-heading mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-600';
 // Focus stays on the canvas, because Enter confirms the magnets.
 const keepFocus = (event: React.MouseEvent) => event.preventDefault();
 
@@ -45,7 +46,8 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
   const [isDone, setIsDone] = useState(false);
   const [hides, setHides] = useState(false);
   const [mark, setMark] = useState<DOMRect | null>(null);
-  const [shift, setShift] = useState({ x: 0, y: 0 }); // where the user dragged the window, for all steps
+  const windowRef = useRef<HTMLDivElement>(null);
+  const shiftRef = useRef({ x: 0, y: 0 }); // where the user dragged the window, for all steps
   const [flashes, setFlashes] = useState(false); // until the window is moved, and only when the tutorial begins
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const progressRef = useRef<StepProgress | null>(null);
@@ -61,7 +63,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
     const next = TUTORIAL_STEPS[index];
     const keeps = !next.scene || (!isRestart && !!next.keeps?.(stateRef.current.net));
     const net = keeps ? stateRef.current.net : next.scene!();
-    onScene(keeps ? null : net, next.show3D);
+    onScene(keeps ? null : net, next.show3D, next.only3D);
     progressRef.current = { start: net, fewestFaces: Infinity, pressed: new Set(), openSection: null };
     setIsDone(false);
     setMark(null);
@@ -69,6 +71,32 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
     setStepIndex(index);
     saveTutorialState({ isHidden: hides || index === TUTORIAL_STEPS.length - 1, step: index === TUTORIAL_STEPS.length - 1 ? null : next.id });
   };
+
+  /** Moves the window to where the user dragged it, or only as far as all of it is visible. */
+  const placeWindow = () => {
+    const element = windowRef.current;
+    if (!element) return shiftRef.current;
+    const { offsetWidth, offsetHeight } = element;
+    const place = {
+      x: Math.min(0, Math.max(2 * WINDOW_MARGIN + offsetWidth - window.innerWidth, shiftRef.current.x)),
+      y: Math.max(2 * WINDOW_MARGIN + BOTTOM_BAR_HEIGHT + offsetHeight - window.innerHeight, Math.min(BOTTOM_BAR_HEIGHT, shiftRef.current.y))
+    };
+    element.style.translate = `${place.x}px ${place.y}px`;
+    return place;
+  };
+
+  const isOpen = step !== null;
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    placeWindow();
+    const observer = new ResizeObserver(placeWindow);
+    observer.observe(windowRef.current!);
+    window.addEventListener('resize', placeWindow);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', placeWindow);
+    };
+  }, [isOpen]);
 
   const answerLater = () => {
     if (hides) saveTutorialState({ isHidden: true, step: stored.step });
@@ -150,7 +178,16 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
   }
 
   const isLast = stepIndex === TUTORIAL_STEPS.length - 1;
-  const parts = step.text[language].split(/(\{[^}]+\}|<[^>]+>)/);
+  const renderText = (text: Record<Language, string>) => text[language].split(/(\{[^}]+\}|<[^>]+>)/).map((part, index) => {
+    if (part.startsWith('<')) return <b key={index}>{t(part.slice(1, -1) as TextKey)}</b>;
+    if (!part.startsWith('{')) return part;
+    const key = part.slice(1, -1);
+    return (
+      <kbd key={index} className="menu-subtle whitespace-nowrap rounded border border-gray-300 bg-gray-100 px-1 py-px font-sans text-xs text-gray-800">
+        {key in shortcuts ? formatShortcut(shortcuts[key as ShortcutAction]) : key}
+      </kbd>
+    );
+  });
 
   return (
     <>
@@ -161,14 +198,14 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
         />
       )}
       <div
+        ref={windowRef}
         role="dialog"
         aria-label={t('Tutorial')}
         onMouseDown={keepFocus}
         className={`menu-panel fixed z-[85] w-[21rem] max-w-[calc(100vw-5rem)] overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-700 shadow-2xl ${theme} ${flashes ? 'tutorial-flash' : ''}`}
         style={{
           bottom: WINDOW_MARGIN + BOTTOM_BAR_HEIGHT,
-          right: WINDOW_MARGIN, // the nets to click are on the left
-          translate: `${shift.x}px ${shift.y}px`
+          right: WINDOW_MARGIN // the nets to click are on the left
         }}
       >
         <div
@@ -176,36 +213,39 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
           onPointerDown={event => {
             if (event.target instanceof Element && event.target.closest('button')) return;
             event.currentTarget.setPointerCapture(event.pointerId);
-            dragRef.current = { x: event.clientX - shift.x, y: event.clientY - shift.y };
+            const place = placeWindow();
+            dragRef.current = { x: event.clientX - place.x, y: event.clientY - place.y };
           }}
           onPointerMove={event => {
             if (!dragRef.current) return;
-            // The bar it is dragged by never leaves the window.
-            const x = Math.max(WINDOW_MARGIN, Math.min(window.innerWidth - WINDOW_MARGIN, event.clientX));
-            const y = Math.max(WINDOW_MARGIN, Math.min(window.innerHeight - WINDOW_MARGIN, event.clientY));
             setFlashes(false);
-            setShift({ x: x - dragRef.current.x, y: y - dragRef.current.y });
+            shiftRef.current = { x: event.clientX - dragRef.current.x, y: event.clientY - dragRef.current.y };
+            placeWindow();
           }}
-          onLostPointerCapture={() => { dragRef.current = null; }}
+          onLostPointerCapture={() => {
+            dragRef.current = null;
+            shiftRef.current = placeWindow();
+          }}
         >
           <span className="min-w-0 flex-1 truncate font-semibold text-gray-800">{step.title[language]}</span>
           <span className="shrink-0 text-xs tabular-nums text-gray-500">{stepIndex! + 1} / {TUTORIAL_STEPS.length}</span>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" title={t('Close, and continue later')} aria-label={t('Close, and continue later')}><X size={16} /></button>
         </div>
         <div className="h-0.5 bg-blue-600" style={{ width: `${100 * (stepIndex! + 1) / TUTORIAL_STEPS.length}%` }} />
+        {step.tool && (
+          <div className="border-b border-gray-200 px-3 py-2.5">
+            <h3 className={heading}>{t('New tool')}</h3>
+            <p className="leading-relaxed">{renderText(step.tool)}</p>
+          </div>
+        )}
         <div className="px-3 py-2.5">
-          <p className="leading-relaxed">
-            {parts.map((part, index) => {
-              if (part.startsWith('<')) return <b key={index}>{t(part.slice(1, -1) as TextKey)}</b>;
-              if (!part.startsWith('{')) return part;
-              const key = part.slice(1, -1);
-              return (
-                <kbd key={index} className="menu-subtle whitespace-nowrap rounded border border-gray-300 bg-gray-100 px-1 py-px font-sans text-xs text-gray-800">
-                  {key in shortcuts ? formatShortcut(shortcuts[key as ShortcutAction]) : key}
-                </kbd>
-              );
-            })}
-          </p>
+          {step.note && <p className="leading-relaxed">{renderText(step.note)}</p>}
+          {step.task && (
+            <>
+              <h3 className={heading}>{t('Task')}</h3>
+              <p className="font-medium leading-relaxed text-gray-800">{renderText(step.task)}</p>
+            </>
+          )}
           {step.goal && (
             <div className="mt-2 text-center text-[11px] text-gray-500">
               <div className="mb-1 flex items-center justify-around">

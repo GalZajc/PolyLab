@@ -16,9 +16,9 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 ## Tutorial
 
-At the first start PolyLab offers a tutorial of about 20 minutes: 28 short puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
+At the first start PolyLab offers a tutorial of about 20 minutes: 29 short puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
 
-The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts` and the chain of rings in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
+The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
 
 ## Views And Editing
 

@@ -318,6 +318,7 @@ const App: React.FC = () => {
   const loadFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [showTutorial, setShowTutorial] = useState(() => !loadTutorialState().isHidden);
+  const [isCanvasCovered, setIsCanvasCovered] = useState(false); // by a step of the tutorial that is to be solved in 3D
   const beforeTutorialRef = useRef<{ net: PolyNet; history: HistoryItem[]; historyIndex: number; file: any; colors: Record<string, string>; show3D: boolean } | null>(null);
 
   // Persistent 3D Root
@@ -1555,10 +1556,11 @@ const App: React.FC = () => {
     if (faceIds.length > 0) setFitRequest(previous => ({ faceIds, nonce: (previous?.nonce || 0) + 1 }));
   };
 
-  const showTutorialScene = (scene: PolyNet | null, needs3D: boolean | undefined) => {
+  const showTutorialScene = (scene: PolyNet | null, needs3D: boolean | undefined, only3D = false) => {
     // The user's nets are set aside, together with the file that Save would write to.
     beforeTutorialRef.current ??= { net, history, historyIndex, file: saveFileHandleRef.current, colors: faceColorOverrides, show3D };
     if (needs3D !== undefined) setShow3D(needs3D);
+    setIsCanvasCovered(only3D);
     if (!scene) return;
     saveFileHandleRef.current = null;
     setFaceColorOverrides({});
@@ -1570,6 +1572,7 @@ const App: React.FC = () => {
     const before = beforeTutorialRef.current;
     beforeTutorialRef.current = null;
     setShowTutorial(false);
+    setIsCanvasCovered(false);
     if (!before) return;
     setFaceColorOverrides(before.colors);
     // On a canvas that was empty the last net of the tutorial stays.
@@ -2105,6 +2108,11 @@ const App: React.FC = () => {
               edgeMarkWidth={otherSettings.edgeMarkWidth2D}
               vertexMarkRadius={otherSettings.vertexMarkRadius2D}
             />
+            {isCanvasCovered && (
+              <div className={`absolute inset-0 z-20 ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
+                <div className="menu-panel flex h-full items-center justify-center bg-white p-4 text-center text-sm text-gray-500">{t('This step is solved in 3D.')}</div>
+              </div>
+            )}
           </div>
           
           {show3D && (
