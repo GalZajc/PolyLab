@@ -1,0 +1,427 @@
+% Prevajanje iz mape Poročilo:  pdflatex "Prepogibanje sklenjenih mrež.tex"  (dvakrat)
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[slovene]{babel}
+\usepackage[scaled=0.95]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[margin=1.5cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx,float,booktabs,array}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../Images/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\newcommand{\uu}{\mathbf{u}}
+\newcommand{\ww}{\mathbf{w}}
+\newcommand{\xx}{\mathbf{x}}
+\newcommand{\oo}{\mathbf{o}}
+\newcommand{\g}{\mathbf{g}}
+\newcommand{\al}{\bm{\alpha}}
+\newcommand{\Dal}{\Delta\al}
+\newcommand{\st}{^{\circ}}
+\newcommand{\koda}[1]{\texttt{#1}}
+\hypersetup{pdftitle={Prepogibanje sklenjenih mrež v PolyLabu}}
+
+\begin{document}
+
+{\LARGE\bfseries Prepogibanje sklenjenih mrež v PolyLabu\par}
+
+Poročilo razloži, kako PolyLab prepogiba mrežo, v kateri ploskve okoli kakega oglišča tvorijo sklenjen krog in ni nič prerezano. Začne z enim samim ogliščem, kjer se da vse izpeljati na papirju, nato pa isto misel razširi na velike mreže, kjer mora računati program. Glavni odgovori so:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item Okoli enega oglišča z $n$ pregibi lahko poljubno izbereš $n-3$ kote. Ostali trije sledijo iz njih.
+\item Pri istih izbranih kotih okoli enega oglišča obstajata natanko dve obliki ali pa nobena.
+\item Sredi velike mreže ne velja $n-3$ za vsako oglišče posebej, ker si sosednja oglišča delijo pregibe. Trikotna mreža brez lukenj ima skupaj toliko prostih kotov, kolikor ima robnih oglišč, minus $3$.
+\item Za splošno mrežo preprosta formula ne obstaja, zato program proste kote izmeri.
+\end{itemize}
+
+\section{V čem je težava}
+
+Običajna mreža je \emph{drevo}: med poljubnima ploskvama vodi čez pregibe ena sama pot (slika~\ref{krog}a). Če pri enem pregibu spremeniš kot, se vse na njegovi drugi strani zasuka kot togo telo. Nič se ne more zatakniti, zato je vsak kot prost.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{krog}
+\caption{Šest trikotnikov okoli oglišča. Pregib $k$ s kotom $\alpha_k$ povezuje ploskvi $F_{k-1}$ in $F_k$. (a) En rob je prerezan in ostane pet neodvisnih pregibov. (b) Nič ni prerezano, zato zadnji pregib spet pripelje do začetne ploskve $F_0$. Vektorji $\uu_k$ kažejo od oglišča vzdolž pregibov.}
+\label{krog}
+\end{figure}
+
+Če rob ni prerezan, se pot okoli oglišča sklene (slika~\ref{krog}b). Zdaj morajo koti izpolniti dodaten pogoj: ko greš enkrat okoli, moraš priti natanko nazaj na ploskev, na kateri si začel. Če zapogneš en sam pregib, ostale pa pustiš ravne, pogoj ni izpolnjen in papir bi se raztrgal (slika~\ref{raztrganje}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.28\linewidth]{raztrganje}
+\caption{Zapognjen je samo rdeči pregib, za $60\st$. Modra robova bi morala biti isti rob, vendar nista več skupaj.}
+\label{raztrganje}
+\end{figure}
+
+Vprašanji sta torej dve. Koliko kotov lahko izbereš poljubno? In kako iz njih izračunaš ostale?
+
+\section{Kaj vidiš v programu}
+
+Ko klikneš pregib v sklenjenem krogu, začnejo utripati vsi pregibi, ki so z njim povezani. Tisti, ki jih izbereš, so stalno rdeči in zanje vpišeš kote. Okno pove, koliko jih moraš še izbrati (slika~\ref{program}). Ko prideš do nič, so vsi ostali koti določeni in 3D pogled kaže edino možno obliko ali eno od obeh.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{program}
+\caption{Izbrani so koti $70\st$, $40\st$ in $30\st$. Ostale tri je izračunal program. Napis $1/2$ pove, da s temi koti obstajata dve obliki. Isti zgled je na roko izračunan v razdelku~\ref{krogla}.}
+\label{program}
+\end{figure}
+
+\section{Pregib kot zasuk}
+
+Mrežo postavimo v ravnino $z=0$. Pregib $k$ leži na premici, ki gre skozi točko $\oo_k$ v smeri enotskega vektorja $\uu_k$. Če ga zapognemo za kot $\alpha_k$, se vse za njim zasuka okoli te premice:
+\begin{equation}
+T_k(\xx)=\oo_k+R(\uu_k,\alpha_k)\,(\xx-\oo_k).
+\label{zasuk}
+\end{equation}
+Matriko zasuka da Rodriguesova formula,
+\begin{equation}
+R(\uu,\alpha)=\cos\alpha\, I+(1-\cos\alpha)\,\uu\uu^{T}+\sin\alpha\,[\uu]_\times,\qquad [\uu]_\times\xx=\uu\times\xx .
+\label{rodrigues}
+\end{equation}
+
+Kje v prostoru je ploskev $F_k$, do katere vodijo pregibi $1,2,\dots,k$? Najlažje je zgibati \emph{od zadaj naprej}. Najprej zapognemo zadnji pregib $k$, ko je vse pred njim še ravno. Njegova os je takrat kar $\uu_k$ iz ravne mreže. Nato zapognemo pregib $k-1$. Tudi ta je še na svojem prvotnem mestu, s seboj pa odnese vse za njim, tudi že zapognjeni del. Tako nadaljujemo do pregiba $1$. Točka na ploskvi $F_k$ torej najprej doživi $T_k$, nazadnje pa $T_1$:
+\begin{equation}
+P_k=T_1\,T_2\cdots T_k .
+\label{lega}
+\end{equation}
+Prednost tega vrstnega reda je, da v vseh faktorjih nastopajo osi iz \emph{ravne} mreže, ki so znane vnaprej.
+
+Ko obhodimo sklenjen krog z $n$ pregibi, moramo priti nazaj na začetno ploskev, ki se ni premaknila:
+\begin{equation}
+T_1\,T_2\cdots T_n=\text{identiteta}.
+\label{sklenjeno}
+\end{equation}
+Če gredo vsi pregibi skozi isto oglišče, izberemo vse točke $\oo_k$ v njem. Premiki tedaj odpadejo in ostane
+\begin{equation}
+\boxed{\;R(\uu_1,\alpha_1)\,R(\uu_2,\alpha_2)\cdots R(\uu_n,\alpha_n)=I\;}
+\label{oglisce}
+\end{equation}
+To je enačba med matrikami $3\times3$, vendar ne pomeni devetih neodvisnih pogojev. Zasuk v prostoru določajo tri števila, na primer smer osi in kot. Enačba~(\ref{oglisce}) zato pomeni \emph{tri} pogoje za $n$ neznank. Pričakujemo torej $n-3$ proste kote. To zdaj pokažimo še na nazornejši način, ki pove več.
+
+\section{Eno oglišče: mnogokotnik na krogli}
+\label{krogla}
+
+Okoli oglišča si zamislimo kroglo s polmerom $1$. Vsaka ploskev jo seka v loku velikega kroga. Dolžina loka je kar kot ploskve pri tem oglišču, $\theta_k$, zato se pri zgibanju \emph{ne spreminja}. Vsak pregib prebode kroglo v eni točki, kjer se stikata dva loka. Na krogli dobimo mnogokotnik z $n$ stranicami stalnih dolžin, ki se v ogliščih prosto pregiba. Raven pregib pomeni, da gre lok naravnost naprej, zato je notranji kot mnogokotnika pri pregibu $k$ enak
+\begin{equation}
+\beta_k=180\st-\alpha_k .
+\label{notranji}
+\end{equation}
+
+\textbf{Štetje.} Mnogokotnik ima $n$ oglišč, vsako ima na krogli dve koordinati, skupaj $2n$. Stalne dolžine stranic vzamejo $n$ pogojev. Zasuk celotne slike za obliko ni pomemben in vzame še tri števila. Ostane
+\begin{equation}
+2n-n-3=n-3 .
+\end{equation}
+Trikotnik na krogli je torej tog, štirikotnik ima eno prostost, šestkotnik tri.
+
+\textbf{Koliko oblik da ista izbira kotov.} Izberimo $n-3$ kote. Neizbrani ostanejo trije pregibi, ki jih imenujmo $A$, $B$ in $C$. Med njimi so tri verige lokov, v katerih so vsi vmesni koti znani. Vsaka veriga je zato togo telo, pomembna pa je samo razdalja med njenima koncema: $d_1$, $d_2$ ali $d_3$. Točke $A$, $B$ in $C$ tako tvorijo trikotnik z znanimi stranicami (modre črtkane črte na sliki~\ref{dve}). Od tod sledi vse:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item Trikotnik obstaja natanko tedaj, ko nobena stranica ni daljša od vsote drugih dveh. Pogoj $d_1+d_2+d_3\le360\st$, ki na krogli velja dodatno, je tu izpolnjen sam od sebe: veriga ni nikoli krajša od razdalje med svojima koncema, dolžine vseh lokov skupaj pa so v ravni mreži $360\st$.
+\item Trikotnik z znanimi stranicami lahko na krogli položimo na dva načina, ki sta zrcalni sliki. Verigi z že določenimi koti se pri tem ne prezrcalijo, zato sta celotni obliki res različni. Oblik je torej natanko \textbf{dve ali nobena}. Samo na meji, ko je trikotnik izrojen v lok, se zlijeta v eno.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{dve_obliki}
+\caption{Obe obliki z izbranimi koti $70\st$, $40\st$ in $30\st$ (rdeči pregibi). Črni loki so sledi ploskev na krogli. Modre točke $A$, $B$ in $C$ pripadajo neizbranim pregibom, črtkani loki med njimi pa so v obeh oblikah enako dolgi.}
+\label{dve}
+\end{figure}
+
+\subsection{Zgled na roko}
+
+Vzemimo šest enakostraničnih trikotnikov, pri katerih so vsi loki dolgi $60\st$. Izberimo $\alpha_1=70\st$, $\alpha_3=40\st$ in $\alpha_5=30\st$, iščemo pa $\alpha_2$, $\alpha_4$ in $\alpha_6$. Vsaka veriga je iz dveh lokov z izbranim kotom na sredini, zato razdaljo med njenima koncema označimo z istim indeksom kot ta kot. Kosinusni izrek na krogli, $\cos c=\cos a\cos b+\sin a\sin b\cos\gamma$, da pri $a=b=60\st$ in $\gamma=180\st-\alpha$
+\begin{equation}
+\cos d=\tfrac14-\tfrac34\cos\alpha .
+\label{tetiva}
+\end{equation}
+Od tod dobimo $d_1=90{,}37\st$, $d_3=108{,}94\st$ in $d_5=113{,}55\st$. Najdaljša stranica je krajša od vsote drugih dveh, zato oblika obstaja.
+
+Notranji kot mnogokotnika pri pregibu $2$ je sestavljen iz treh delov: iz kota velikega trikotnika in iz kotov ob osnovnicah obeh enakokrakih trikotnikov, ki ju tvorita sosednji verigi. Kot ob osnovnici sledi iz polovice enakokrakega trikotnika,
+\begin{equation}
+\cos\delta=\frac{\tan(d/2)}{\tan 60\st},\qquad \delta_1=54{,}47\st,\quad \delta_3=36{,}05\st .
+\end{equation}
+Kot velikega trikotnika med $d_1$ in $d_3$ da isti kosinusni izrek:
+\begin{equation}
+\cos\gamma_2=\frac{\cos d_5-\cos d_1\cos d_3}{\sin d_1\sin d_3}\quad\Rightarrow\quad \gamma_2=115{,}13\st .
+\end{equation}
+Po enačbi~(\ref{notranji}) je
+\begin{equation}
+\alpha_2=180\st-(\gamma_2+\delta_1+\delta_3)=180\st-205{,}65\st=-25{,}65\st .
+\end{equation}
+Pri zrcalni obliki leži veliki trikotnik na drugi strani, zato $\gamma_2$ zamenja predznak in dobimo $\alpha_2=204{,}60\st$, kar je isto kot $-155{,}40\st$. Enako izračunamo še ostala kota: v prvi obliki sta $\alpha_4=16{,}73\st$ in $\alpha_6=-13{,}56\st$. Program da za obe obliki iste vrednosti.
+
+\textbf{Zgled brez oblike.} Pri $\alpha_1=170\st$, $\alpha_3=0\st$ in $\alpha_5=90\st$ so stranice $8{,}66\st$, $120\st$ in $75{,}52\st$. Ker je $120>8{,}66+75{,}52$, trikotnika ni. Program takrat napiše, da oblike ni bilo mogoče najti.
+
+\section{Zakaj je ravno stanje posebno}
+\label{ravno}
+
+Štetje $n-3$ velja za zapognjeno oglišče. Prav v ravnem stanju, kjer začneš, pa se zgodi nekaj nenavadnega. Vzemimo majhne kote in razvijmo zasuk do drugega reda:
+\begin{equation}
+R(\uu_k,\alpha_k)\approx I+\alpha_k[\uu_k]_\times+\tfrac12\alpha_k^2[\uu_k]_\times^2 .
+\end{equation}
+V produktu~(\ref{oglisce}) zberemo člene prvega in drugega reda. Antisimetrični del vsote mora biti nič. Z enakostjo $[\mathbf a]_\times[\mathbf b]_\times-[\mathbf b]_\times[\mathbf a]_\times=[\mathbf a\times\mathbf b]_\times$ dobimo
+\begin{equation}
+\sum_k\alpha_k\uu_k+\frac12\sum_{i<j}\alpha_i\alpha_j\,\uu_i\times\uu_j=0 .
+\label{drugi}
+\end{equation}
+Vsi $\uu_k$ ležijo v ravnini mreže, njihovi vektorski produkti pa kažejo pravokotno nanjo. Enačba zato razpade na dva dela. Če je $\varphi_k$ smer pregiba $k$ v ravnini, je
+\begin{align}
+\text{v ravnini (prvi red):}\quad &\sum_k\alpha_k\uu_k=0, \label{prvi}\\
+\text{pravokotno (drugi red):}\quad &\sum_{i<j}\alpha_i\alpha_j\sin(\varphi_j-\varphi_i)=0 . \label{kvadratna}
+\end{align}
+Prvi del sta samo \emph{dve} linearni enačbi. Tretji pogoj se v prvem redu sploh ne vidi in se pokaže šele kot kvadratna enačba. Kdor bi štel samo linearne pogoje, bi v ravnem stanju naštel $n-2$ proste kote, kar je eden preveč. Kvadratna enačba pa ima lahko več vej, ki se v ravnem stanju križajo. Ravna mreža je zato \emph{križišče}, iz katerega vodi več poti.
+
+\textbf{Tri ploskve} s koti $A$, $B$ in $C$, kjer je $A+B+C=360\st$. Linearni enačbi rešijo koti $\alpha_1=c\sin B$, $\alpha_2=c\sin C$ in $\alpha_3=c\sin A$. Ko jih vstavimo v~(\ref{kvadratna}), ostane $c^2\sin A\sin B\sin C=0$, torej $c=0$. Takšno oglišče je povsem togo, čeprav linearne enačbe obljubljajo eno prostost.
+
+\textbf{Štirje kvadrati.} Linearni enačbi zahtevata $\alpha_1=\alpha_3$ in $\alpha_2=\alpha_4$, kvadratna pa se poenostavi v $2\alpha_1\alpha_2=0$. Zapogneš lahko eno ravno črto \emph{ali} drugo, obeh hkrati pa ne (slika~\ref{krizisce}a). To pozna vsak, ki je kdaj poskusil prepogniti že prepognjen list.
+
+\textbf{Šest trikotnikov, izmenično gor in dol.} Vzemimo kote $a,-b,a,-b,a,-b$. Linearni enačbi sta izpolnjeni zaradi simetrije, kvadratna pa da $a^2-4ab+b^2=0$, torej $b=(2\pm\sqrt3)\,a$. Tu gre tudi natančno, za poljubno velike kote. Zaradi trojne simetrije vzamemo na krogli trikotnik med simetrijsko osjo in dvema sosednjima pregiboma. Njegovi koti so $\frac{180\st-a}{2}$, $\frac{180\st+b}{2}$ in $60\st$, stranica nasproti zadnjemu pa je dolga $60\st$. Kosinusni izrek za kote, $\cos C=-\cos A\cos B+\sin A\sin B\cos c$, da
+\begin{equation}
+\cos\frac a2\cos\frac b2+2\sin\frac a2\sin\frac b2=1 .
+\end{equation}
+S $p=\tan\frac a4$ in $q=\tan\frac b4$ se to poenostavi v $p^2-4pq+q^2=0$ in
+\begin{equation}
+\boxed{\;\tan\frac b4=(2\pm\sqrt3)\,\tan\frac a4\;}
+\label{izmenicno}
+\end{equation}
+Pri $a=60\st$ je na primer $b=16{,}43\st$. Program tega izreka ne pozna, pa se njegove točke z njim ujemajo na vsaj devet decimalk (slika~\ref{krizisce}b).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{krizisce}
+\caption{Vsa možna stanja dveh oglišč. Bel krog je ravna mreža, v kateri se križata po dve poti. (a) Štirje kvadrati. (b) Izmenično gubanje šestih trikotnikov: črti sta enačba~(\ref{izmenicno}), črne pike pa oblike, ki jih je našel program.}
+\label{krizisce}
+\end{figure}
+
+\section{Več prepletenih oglišč}
+
+V večji mreži vsak pregib med dvema notranjima ogliščema pripada obema. Ko nastaviš kot pri enem, s tem vplivaš na drugega in čez sosede na vso mrežo. Vse enačbe moramo zato rešiti hkrati.
+
+Katere enačbe potrebujemo? Če mreža nima lukenj, je dovolj pogoj~(\ref{oglisce}) za vsako notranje oglišče. Vsako sklenjeno pot po ploskvah lahko namreč zvezno skrčimo, pri tem pa vsakič preskočimo le po eno oglišče. Če se krog sklene okoli vsakega posebej, se sklene tudi okoli vseh skupaj. Z $V_n$ notranjimi oglišči in $E$ pregibi imamo $3V_n$ enačb za $E$ neznank. Prostih kotov je torej
+\begin{equation}
+f\ge E-3V_n .
+\label{stetje}
+\end{equation}
+Neenačaj je potreben, ker so lahko nekatere enačbe odveč.
+
+\subsection{Trikotna mreža: robna oglišča minus tri}
+
+Naj ima mreža $F$ trikotnikov, $V_n$ notranjih in $V_r$ robnih oglišč. Robnih stranic je prav tako $V_r$. Vsak trikotnik ima tri stranice, notranja pa pripada dvema trikotnikoma:
+\begin{equation}
+3F=2E+V_r .
+\end{equation}
+Eulerjeva formula za mrežo brez lukenj je
+\begin{equation}
+(V_n+V_r)-(E+V_r)+F=1\quad\Rightarrow\quad F=1+E-V_n .
+\end{equation}
+Ko izločimo $F$, dobimo $E=3V_n+V_r-3$ in zato
+\begin{equation}
+\boxed{\;E-3V_n=V_r-3\;}
+\label{rob}
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.36\linewidth]{rob}
+\caption{Mreža s 54 trikotniki in 72 pregibi. Prostih kotov je $18-3=15$, čeprav bi pri vsakem od 19 notranjih oglišč posebej pričakovali tri.}
+\label{robslika}
+\end{figure}
+
+To odgovori na vprašanje, kaj se zgodi sredi trikotne mreže. Ni treba klikati po vseh pregibih: v mreži s slike~\ref{robslika} jih izbereš 15, ostalih 57 sledi. Za eno samo oglišče s šestimi trikotniki je $V_r=6$ in formula da spet $n-3=3$.
+
+\subsection{Zakaj samo štetje ne zadošča}
+
+Kvadratna mreža $4\times4$ ima $24$ pregibov in $9$ notranjih oglišč, torej $27$ enačb. Štetje da $24-27=-3$, kot da bi bila mreža več kot toga. V resnici jo brez težav prepogneš po vsaki od treh ravnih črt v eno ali v drugo smer, saj je veliko enačb med seboj odvisnih. Že majhna sprememba oblike ploskev to pokvari: mreža iz naključno popačenih štirikotnikov je res toga. Iz samega števila pregibov in oglišč se tega ne vidi.
+
+Še zanimivejša je mreža iz paralelogramov, znana kot Miurov zgib (slika~\ref{velike}, desno). Iz ravnega stanja gre lahko po dveh različnih poteh. Po prvi zapogneš tri ravne črte neodvisno, po drugi pa se hkrati premaknejo vsi pregibi in imaš eno samo prostost. Koliko kotov lahko še izbereš, je torej odvisno od tega, kateri pregib si izbral prvega.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{velike}
+\caption{Zapognjene mreže, izračunane s programom. Rdeči pregibi so izbrani. Levo: en kot $50\st$ sredi 54 trikotnikov, ostali se prilagodijo. Sredina: kvadratna mreža se upogne po ravnih črtah. Desno: Miurov zgib, kjer en sam kot določi vse ostale.}
+\label{velike}
+\end{figure}
+
+Program zato prostih kotov ne šteje, ampak jih izmeri (razdelek~\ref{meritev}). Tabela~\ref{tabela} primerja oboje.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+mreža & ploskev & $E$ & $V_n$ & enačb & $E-{}$enačbe & izmerjeno $f$ \\
+\midrule
+trije šestkotniki & 3 & 3 & 1 & 3 & 0 & 0 \\
+4 kvadrati & 4 & 4 & 1 & 3 & 1 & 1 \\
+6 trikotnikov & 6 & 6 & 1 & 3 & 3 & 3 \\
+24 trikotnikov & 24 & 30 & 7 & 21 & 9 & 9 \\
+54 trikotnikov & 54 & 72 & 19 & 57 & 15 & 15 \\
+54 popačenih trikotnikov & 54 & 72 & 19 & 57 & 15 & 15 \\
+kvadratna mreža $4\times4$ & 16 & 24 & 9 & 27 & $-3$ & 3 \\
+Miurova mreža $4\times4$ & 16 & 24 & 9 & 27 & $-3$ & 3 ali 1 \\
+popačeni štirikotniki $4\times4$ & 16 & 24 & 9 & 27 & $-3$ & 0 \\
+obroč iz 8 kvadratov & 8 & 8 & 0 & 6 & 2 & 2 \\
+obroč iz 16 kvadratov & 16 & 16 & 0 & 6 & 10 & 10 \\
+\bottomrule
+\end{tabular}
+\caption{Štetje in meritev. Pri trikotnih mrežah se ujemata, pri štirikotnikih pa ne.}
+\label{tabela}
+\end{table}
+
+\section{Mreža z luknjo}
+
+Pri obroču ploskev okoli luknje pregibi ne gredo skozi isto točko. Enačba~(\ref{sklenjeno}) zato zahteva več kot~(\ref{oglisce}): zadnja ploskev mora biti pravilno zasukana \emph{in} na pravem mestu. Poglejmo dva vzporedna pregiba v razdalji $a$, zapognjena za $\alpha$ in $-\alpha$. Iz~(\ref{zasuk}) sledi
+\begin{equation}
+T_1T_2(\xx)=\xx+(R-I)(\oo_2-\oo_1),\qquad R=R(\uu,\alpha).
+\end{equation}
+Zasuka se izničita, ostane pa premik z dolžino $a(1-\cos\alpha)$ v ravnini in $a\sin\alpha$ pravokotno nanjo (slika~\ref{luknja}). Za vsako luknjo imamo zato šest enačb: tri za zasuk in tri za premik. Če je notranje oglišče namesto luknje, je $\oo_1=\oo_2$ in premik sam odpade.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.44\linewidth]{luknja}
+\caption{Obroč iz osmih kvadratov, prerezan na modrem robu. Kota $50\st$ in $-50\st$ na rdečih pregibih se izničita, zato je zadnji kvadrat spet vodoraven, ni pa na svojem mestu.}
+\label{luknja}
+\end{figure}
+
+\section{Kako program izmeri proste kote}
+\label{meritev}
+
+\subsection{Majhne spremembe}
+
+Vse vrzeli zložimo v vektor $\g(\al)$. Za vsako notranje oglišče vsebuje tri števila, namreč os zasuka, ki še manjka do sklenitve, pomnoženo z njegovim kotom. Za vsako luknjo vsebuje šest števil. Mreža je cela, kadar je $\g(\al)=0$.
+
+Kaj se zgodi, če pregib $i$ zasučemo še za majhen $\Delta\alpha_i$? Ta zasuk se zgodi okoli lege, v kateri je pregib \emph{zdaj}:
+\begin{equation}
+\ww_i=R_1R_2\cdots R_{i-1}\,\uu_i ,
+\end{equation}
+zato se vrzel spremeni za $\ww_i\,\Delta\alpha_i$. Pri luknji se premakne še končna točka $\mathbf p$, in sicer za $\ww_i\times(\mathbf p-\mathbf q_i)\,\Delta\alpha_i$, kjer je $\mathbf q_i$ točka na pregibu. Vektorje $\ww_i$ zložimo v stolpce matrike $J$ in dobimo
+\begin{equation}
+\Delta\g=J\,\Dal .
+\label{jacobi}
+\end{equation}
+Dovoljene so spremembe, ki vrzeli ne odprejo, torej rešitve enačbe $J\,\Dal=0$. Ta množica se imenuje ničelni prostor matrike $J$. Njegova razsežnost je iskano število prostih kotov,
+\begin{equation}
+f=E-\operatorname{rang}J .
+\end{equation}
+
+\subsection{Trije koraki meritve}
+
+Razdelek~\ref{ravno} opozarja na past. V ravnem stanju vsi $\ww_i$ ležijo v ravnini, zato ima $J$ premajhen rang in število $f$ je preveliko. Program zato meri takole:
+\begin{enumerate}
+\setlength{\itemsep}{0pt}
+\item \textbf{Odide iz križišča.} Večkrat zapored naredi naključen dovoljen korak in mrežo spet zapre. Tako pride v obliko, v kateri nobeno oglišče ni več po naključju ravno, in tam izračuna ničelni prostor.
+\item \textbf{Preizkusi, ali smeri res vodijo naprej.} V naključni dovoljeni smeri naredi majhen korak ($0{,}02$ radiana) in mrežo zapre. Pri pravi smeri je najbližja zaprta oblika skoraj tam, kamor je stopil. Če je oddaljena za več kot četrtino koraka, je bila smer lažna in meritev zavrže. Tako prepozna na primer togo oglišče s tremi ploskvami.
+\item \textbf{Poišče druge poti.} Vsak pregib, ki se pri dosedanjih poteh ni premaknil, posebej zasuče in pogleda, ali se ostali lahko prilagodijo. Tako najde Miurov zgib poleg ravnih črt. Pregib, ki se ne premakne niti zdaj, je tog, in program to pove ob kliku nanj.
+\end{enumerate}
+
+\subsection{Kaj se zgodi, ko izbereš pregib}
+
+Ničelni prostor zapišemo s $f$ pravokotnimi vektorji. Pregib $i$ se lahko premakne, če ima vsaj eden od njih $i$-to komponento različno od nič. Ko ga izbereš, njegovega kota ne sme spremeniti nihče več, zato program ohrani samo spremembe z $i$-to komponento nič. Teh je natanko za eno razsežnost manj, in število v oknu se zmanjša za ena.
+
+S tem je rešeno tudi, česa se \emph{ne} da izbrati. Če po nekaj izbirah ostanejo pri kakem pregibu same ničle, njegov kot že sledi iz izbranih. Klik nanj zato ne velja in program to pove. Če je poti več, se upoštevajo samo tiste, pri katerih so vsi doslej izbrani pregibi neodvisni.
+
+\section{Kako program najde obliko}
+
+\subsection{Newtonova metoda z najmanjšim popravkom}
+
+Izbrane kote držimo, ostali so neznanke. Trenutna vrzel je $\g$, z enačbo~(\ref{jacobi}) pa iščemo popravek, ki jo zapre: $J\,\Dal=-\g$. Takih popravkov je navadno neskončno, zato vzamemo najmanjšega:
+\begin{equation}
+\min\ \tfrac12\|\Dal\|^2\quad\text{pri pogoju}\quad J\,\Dal=-\g .
+\end{equation}
+Z Lagrangeevimi množitelji $\bm\lambda$ dobimo $\Dal=J^T\bm\lambda$. To vstavimo v pogoj in dobimo $JJ^T\bm\lambda=-\g$, torej
+\begin{equation}
+\boxed{\;\Dal=-J^T(JJ^T)^{-1}\g\;}
+\end{equation}
+Ker je enačba~(\ref{jacobi}) le približna, vrzel po enem koraku ni povsem nič, zato postopek ponovimo. Matriki $JJ^T$ prištejemo zelo majhen $\varepsilon I$, da se račun izide tudi, kadar so nekatere enačbe odveč, kot pri kvadratni mreži.
+
+Slika~\ref{konvergenca} kaže, kako hitro gre. Pri zgubani mreži se število pravilnih decimalk z vsakim korakom približno podvoji in po štirih korakih je vrzel na meji natančnosti računalnika. Drugače je pri vrnitvi v ravno stanje: tam je pogoj kvadraten, podobno kot pri enačbi $x^2=0$. Newtonov korak zanjo je $x\to x/2$, zato se kot vsakič razpolovi, vrzel pa zmanjša na četrtino. Tudi v številkah se torej vidi, da je ravno stanje križišče.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.58\linewidth]{konvergenca}
+\caption{Največja vrzel po posameznih korakih za običajno obliko (rdeča) in pri vračanju v ravno stanje (modra).}
+\label{konvergenca}
+\end{figure}
+
+\subsection{Zgibanje po korakih in druge oblike}
+
+Če bi izbrane kote takoj nastavil na končno vrednost, bi se lahko račun ujel v obliko, ki s trenutno nima zveze. Program zato izbrane pregibe suče po korakih do $0{,}15$ radiana ($8{,}6\st$) in po vsakem mrežo zapre, ostali pregibi pa sledijo. Tako kot pravi papir. Kjer se zatakne, korak zmanjša.
+
+Papir se lahko na poti zatakne tudi, če končna oblika obstaja, poleg tega so oblike pogosto vsaj dve. Zato program poskusi še z več začetnih stanj: z zadnje prikazane oblike, z naključno zgubanih oblik v bližini in s povsem naključnih kotov. Vse različne oblike razvrsti po podobnosti s trenutno, s tipkama $\leftarrow$ in $\rightarrow$ pa preklapljaš med njimi. Oblike, v katerih bi se ploskev prepognila čisto nazaj na sosednjo ($180\st$), izpusti, če obstaja kaj drugega.
+
+\subsection{Če izbereš premalo kotov}
+
+Takrat je možnih oblik neskončno in program po opozorilu vzame tisto, ki je najmanj drugačna od trenutne $\al^0$:
+\begin{equation}
+\min\ \sum_k(\alpha_k-\alpha_k^0)^2\quad\text{pri pogoju}\quad \g(\al)=0 .
+\end{equation}
+Do nje pride tako, da se pomika v smeri $\al^0-\al$, iz katere vzame samo dovoljeni del, in mrežo sproti zapira. Ustavi se, ko dovoljenega dela ni več. Zgled: če v ravni mreži šestih trikotnikov nastaviš samo $\alpha_1=40\st$, dobiš po vrsti $40\st$, $-8{,}2\st$, $11{,}2\st$, $20{,}6\st$, $11{,}2\st$ in $-8{,}2\st$. Vsota kvadratov petih prilagojenih kotov je približno $810$. Če bi se mreža preprosto prepognila po ravni črti, bi bila $40^2=1600$. Program torej spremembo raje porazdeli na več pregibov. Če hočeš ravno črto, izberi še dva pregiba in jima pusti kot $0$.
+
+\subsection{Zakaj gre dovolj hitro}
+
+Pri 486 trikotnikih je pregibov $702$, enačb pa $651$. Vendar ima vsako oglišče skupne pregibe samo s sosednjimi, zato je matrika $JJ^T$ večinoma iz ničel. Če oglišča uredimo po legi vzdolž mreže, so vsa neničelna števila blizu diagonale in program računa samo z njimi. Izmerjeni časi so v tabeli~\ref{casi}. Račun se požene samo, ko prepogibaš sklenjen krog, zato običajnega dela ne upočasni.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrrr}
+\toprule
+trikotnikov & pregibov & prostih kotov & meritev prostih kotov [ms] & zgib enega pregiba [ms] \\
+\midrule
+6 & 6 & 3 & 1 & 1 \\
+24 & 30 & 9 & 10 & 8 \\
+54 & 72 & 15 & 19 & 22 \\
+96 & 132 & 21 & 41 & 34 \\
+216 & 306 & 33 & 135 & 207 \\
+486 & 702 & 51 & 703 & 678 \\
+\bottomrule
+\end{tabular}
+\caption{Časi enega zagona na tem računalniku. Meritev se izvede enkrat, ob prvem kliku.}
+\label{casi}
+\end{table}
+
+\section{Preverjanje in meje}
+
+\textbf{Eno oglišče.} Izpeljavo s kroglo smo primerjali s programom na 300 naključnih ogliščih s petimi do osmimi ploskvami in naključnimi izbranimi koti. Osem primerov je bilo preblizu meje, ko se obe obliki zlijeta, zato smo jih izpustili. Pri ostalih 292 se je oboje vedno ujemalo: v 174 primerih je trikotnik obstajal in program je našel natanko dve obliki, v 118 primerih ga ni bilo in program ni našel nobene.
+
+\textbf{Več oglišč.} Tu točne rešitve za primerjavo nimamo. Preizkus je zato potekal tako, da je program najprej naredil naključno zgubano obliko, nato pa smo njene kote vpisovali enega za drugim, kot bi jih vpisoval uporabnik. Pri mrežah do 24 trikotnikov, kvadratnih mrežah in obročih je do konca prišel v vseh poskusih. Pri 54 močno zgubanih trikotnikih je do zadnjega kota prišel približno v polovici poskusov, pri 96 pa v dveh poskusih nobenkrat.
+
+Od tod sledijo meje, ki jih je dobro poznati:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item Pri enem oglišču je odgovor »oblike ni« zanesljiv. Pri velikih, močno zgubanih mrežah pomeni samo, da je program v odmerjenem času ni našel.
+\item Program ne preverja, ali gre ena ploskev skozi drugo. Oblika je lahko računsko pravilna, iz papirja pa neizvedljiva.
+\item Magneti sklenjenih krogov ne prepogibajo. Če bi se mreža pri tem raztrgala, zgib zavrnejo.
+\item Če sklenjenega kroga ne potrebuješ, je rez s škarjami (\koda{C}) preprostejši: mreža postane spet drevo in vsak kot je prost.
+\end{itemize}
+
+\section{Kje je kaj v kodi}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.36\linewidth}>{\raggedright\arraybackslash}p{0.56\linewidth}}
+\toprule
+mesto & naloga \\
+\midrule
+\koda{getRings} v \koda{utils/cuts.ts} & najde pregibe v sklenjenih krogih in jih združi v povezane skupine \\
+\koda{findLoops} v \koda{utils/ringFold.ts} & sestavi krog okoli vsakega notranjega oglišča in vsake luknje \\
+\koda{evaluate} & izračuna vrzeli $\g$ in matriko $J$ \\
+\koda{close} & Newtonova metoda z najmanjšim popravkom \\
+\koda{getMotionNear}, \koda{findMotions} & izmerita proste kote v treh korakih iz razdelka~\ref{meritev} \\
+\koda{getChoices} & pove, koliko kotov je še prostih in katere pregibe se da izbrati \\
+\koda{foldTo} & suče izbrane pregibe po korakih \\
+\koda{relax}, \koda{tidy} & najmanjša sprememba in čiščenje drobnih ostankov \\
+\koda{solve} & zbere vse oblike in jih razvrsti \\
+\koda{components/RingFoldPanel.tsx} & okno z izbranimi koti \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Vse nastavitve, na primer velikost korakov in časovne omejitve, so zbrane na začetku iste datoteke kot \koda{solve}. Slike in številke v poročilu znova naredi ukaz \koda{python Poročilo/slike.py}, ki uporablja isto kodo kot program.
+
+\end{document}

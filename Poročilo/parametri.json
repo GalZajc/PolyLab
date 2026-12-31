@@ -1,0 +1,15 @@
+{
+  "seme": 5,
+  "stranica": 60,
+  "raztrganje_kot": 60,
+  "izmenicno_koti": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170],
+  "dve_obliki_koti": [70, 40, 30],
+  "ni_oblike_koti": [170, 0, 90],
+  "trikotna_mreza_polmer": 3,
+  "trikotna_mreza_kot": 50,
+  "kvadratna_mreza_koti": [60, -40],
+  "miura_kot": 70,
+  "luknja_kot": 50,
+  "nakljucni_poskusi": 300,
+  "polmeri_za_cas": [1, 2, 3, 4, 6, 9]
+}
