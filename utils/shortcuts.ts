@@ -135,7 +135,6 @@ export const FIXED_SHORTCUTS: [TextKey, string][] = [
   ['Rotate Tool: Turn Net', '← / →'],
   ['Magnet Tool: Confirm Selection', 'Enter'],
   ['All Hinges of a Kind', 'Ctrl + Double Click'],
-  ['Equal Hinge Angles: All Hinges of a Kind', 'Ctrl + Click'],
   ['Magnet Tool: Other Shape', '← / →']
 ];
 

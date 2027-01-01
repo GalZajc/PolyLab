@@ -416,24 +416,34 @@ export function getHingesOfSameKind(net: PolyNet, edge: MagnetEdge): MagnetEdge[
 
 const hingeKey = (net: PolyNet, { faceId, edgeIndex }: MagnetEdge) => getConnectionForFaceEdge(net, faceId, edgeIndex)?.id;
 
-/** Adds a hinge, or every hinge of its kind, to the last group. A hinge that is marked already is taken out of its group. */
-export function toggleHinge(net: PolyNet, picks: EqualAnglePicks, edge: MagnetEdge, allOfKind: boolean): EqualAnglePicks {
-  const id = hingeKey(net, edge);
-  if (!id) return picks;
-  const hinges = allOfKind ? getHingesOfSameKind(net, edge) : [edge];
-  const last = picks.groups.length - 1;
-  const marked = new Set(picks.groups.flat().map(hinge => hingeKey(net, hinge)));
-  if (!marked.has(id)) {
-    const added = hinges.filter(hinge => !marked.has(hingeKey(net, hinge)));
-    return { ...picks, groups: picks.groups.map((group, index) => (index === last ? [...group, ...added] : group)) };
-  }
+const takeOut = (net: PolyNet, picks: EqualAnglePicks, hinges: MagnetEdge[]): EqualAnglePicks => {
   const removed = new Set(hinges.map(hinge => hingeKey(net, hinge)));
   return {
     ...picks,
     groups: picks.groups
       .map(group => group.filter(hinge => !removed.has(hingeKey(net, hinge))))
-      .filter((group, index) => index === last || group.length > 0)
+      .filter((group, index) => index === picks.groups.length - 1 || group.length > 0)
   };
+};
+const addToLast = (picks: EqualAnglePicks, hinges: MagnetEdge[]): EqualAnglePicks => (
+  { ...picks, groups: picks.groups.map((group, index) => (index === picks.groups.length - 1 ? [...group, ...hinges] : group)) }
+);
+const getMarked = (net: PolyNet, { groups }: EqualAnglePicks) => new Set(groups.flat().map(hinge => hingeKey(net, hinge)));
+
+/** Adds a hinge to the last group, or takes it out of its group if it is marked already. */
+export function toggleHinge(net: PolyNet, picks: EqualAnglePicks, edge: MagnetEdge): EqualAnglePicks {
+  const id = hingeKey(net, edge);
+  if (!id) return picks;
+  return getMarked(net, picks).has(id) ? takeOut(net, picks, [edge]) : addToLast(picks, [edge]);
+}
+
+/** The second click of a double click: what the first one did to its hinge happens to all others of its kind. */
+export function toggleKind(net: PolyNet, picks: EqualAnglePicks, edge: MagnetEdge): EqualAnglePicks {
+  const id = hingeKey(net, edge);
+  if (!id) return picks;
+  const hinges = getHingesOfSameKind(net, edge);
+  const marked = getMarked(net, picks);
+  return marked.has(id) ? addToLast(picks, hinges.filter(hinge => !marked.has(hingeKey(net, hinge)))) : takeOut(net, picks, hinges);
 }
 
 /** Enter: closes a group and opens the next one, or ends the picking of hinges when the open one is empty. */

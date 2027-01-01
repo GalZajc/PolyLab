@@ -10,6 +10,7 @@ import {
 // ---- Parameters ----
 const EDGE = 60;             // length of an ordinary edge
 const TOLERANCE = 0.03 * EDGE; // how far a vertex may be from its place
+const EXACT_TOLERANCE = 1e-4 * EDGE; // the same where the angles have to be found, so about 0.005 degrees
 const SLANTED = 1.5;         // long edges of the tall pyramid, in ordinary edges
 const STAR = { points: 7, side: 2 }; // the star pyramid: how many triangles, and their long edges
 const HAT = { slant: 0.4, spike: 1.75 }; // spiked tetrahedron: height of the trapezoids between edges 2 and 1, and long edges of the spikes
@@ -136,23 +137,24 @@ export const getSolid = (name: SolidName): Solid => {
 };
 
 /** Points without those that lie at the place of an earlier one. */
-const mergePoints = (points: Point3D[]) => points.reduce<Point3D[]>((kept, p) => (kept.some(other => distance3(p, other) < TOLERANCE) ? kept : [...kept, p]), []);
+const mergePoints = (points: Point3D[], tolerance = TOLERANCE) => points.reduce<Point3D[]>((kept, p) => (kept.some(other => distance3(p, other) < tolerance) ? kept : [...kept, p]), []);
 
 const getDistances = (points: Point3D[]) => points.flatMap((p, i) => points.slice(i + 1).map(other => distance3(p, other))).sort((a, b) => a - b);
 
 const countSides = (faces: { length: number }[]) => faces.map(face => face.length).sort().join();
 
-const checked = new WeakMap<PolyNet, Map<SolidName, boolean>>();
+const checked = new WeakMap<PolyNet, Map<string, boolean>>();
 
 /** Whether one of the bodies is folded into this solid, wherever it lies and also mirrored. */
-export function hasSolid(net: PolyNet, name: SolidName): boolean {
-  const known = checked.get(net) ?? new Map<SolidName, boolean>();
+export function hasSolid(net: PolyNet, name: SolidName, isExact = false): boolean {
+  const known = checked.get(net) ?? new Map<string, boolean>();
   checked.set(net, known);
-  if (!known.has(name)) known.set(name, findSolid(net, name));
-  return known.get(name)!;
+  const key = `${name}:${isExact}`;
+  if (!known.has(key)) known.set(key, findSolid(net, name, isExact ? EXACT_TOLERANCE : TOLERANCE));
+  return known.get(key)!;
 }
 
-function findSolid(net: PolyNet, name: SolidName): boolean {
+function findSolid(net: PolyNet, name: SolidName, tolerance: number): boolean {
   const solid = getSolid(name);
   const goal = getDistances(solid.vertices.map(p => scale3(p, EDGE)));
   return getAllComponents(net, getConnectedComponent).some(ids => {
@@ -160,10 +162,10 @@ function findSolid(net: PolyNet, name: SolidName): boolean {
     const faces = Object.fromEntries([...ids].map(id => [id, net.faces[id]]));
     if (countSides(Object.values(faces).map(face => face.def.vertices)) !== countSides(solid.faces)) return false;
     const placed = placeCorners({ faces, connections: net.connections.filter(conn => ids.has(conn.faceAId) && ids.has(conn.faceBId)) });
-    const vertices = mergePoints(placed.flat());
+    const vertices = mergePoints(placed.flat(), tolerance);
     // Two faces in one place would leave a hole elsewhere.
     if (vertices.length !== solid.vertices.length || mergePoints(placed.map(average)).length !== solid.faces.length) return false;
-    return getDistances(vertices).every((distance, index) => Math.abs(distance - goal[index]) < TOLERANCE);
+    return getDistances(vertices).every((distance, index) => Math.abs(distance - goal[index]) < tolerance);
   });
 }
 
@@ -363,13 +365,16 @@ const createPair = (name: string, first: ShapeType, second: ShapeType, y: number
 };
 
 /**
- * Twelve crossing pentagons, five around every vertex: two equal halves of six. The parent of every pentagon after the first, and its edge.
- * The same net also closes as an ordinary dodecahedron.
+ * Twelve crossing pentagons, five around every vertex: two equal flowers joined at the tips of two petals, which lie level.
+ * One petal of each flower hangs on its neighbour instead of the middle. With all petals around the middles the net folds only
+ * into an ordinary dodecahedron: in the star two pairs of pentagons would come to the same place and leave two holes.
+ * The parent, its edge and the own edge of every pentagon after the first; the middles are 0 and 3.
  */
-const GREAT_HALF = [[0, 2], [1, 1], [1, 3], [1, 4], [2, 4]];
+const GREAT_NET = [[0, 4, 0], [1, 2, 2], [2, 0, 4], [0, 0, 0], [3, 0, 0], [0, 1, 0], [3, 1, 0], [0, 3, 0], [3, 3, 0], [8, 1, 0], [9, 1, 0]];
 const createGreatDodecahedron = (angle: number) => {
-  const half = (first: number) => GREAT_HALF.map(([parent, edge]): Piece => ['pentagon', first + parent, edge, angle]);
-  return createNet('great', [['pentagon'], ...half(0), ['pentagon', 0, 0, angle], ...half(6)]);
+  const pieces: Piece[] = [['pentagon'], ...GREAT_NET.map(([parent, edge, ownEdge]): Piece => ['pentagon', parent, edge, angle, ownEdge])];
+  const { x, y } = createNet('great', pieces).faces['great-3'].transform;
+  return createNet('great', pieces, -x / 2, -y / 2);
 };
 
 

@@ -34,7 +34,7 @@ interface Canvas2DProps {
   onPickLinkEdge: (edge: { faceId: string; edgeIndex: number } | null) => void;
   onFlipSelection: (ids: Set<string>) => void;
   onBucketPickFace?: (faceId: string) => void;
-  onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
+  onMagnetSelect?: (faceId: string, edgeIdx: number, isDoubleWithCtrl: boolean) => void;
   onMagnetSelectVertex?: (faceId: string, vertexIdx: number) => void;
   onRequestSelectTool?: () => void;
   onRequestPivotFace?: (faceId: string) => void;
@@ -481,6 +481,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
   const handleMouseDown = (e: React.MouseEvent) => {
     const worldPos = toWorld(e.clientX, e.clientY);
     const isMulti = e.ctrlKey || e.shiftKey;
+    const isDoubleWithCtrl = e.button === 0 && e.detail === 2 && (e.ctrlKey || e.metaKey);
     
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
       e.preventDefault();
@@ -557,7 +558,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
         return;
       }
       if (e.button === 0 && hoveredEdge) {
-        onMagnetSelect?.(hoveredEdge.faceId, hoveredEdge.edgeIndex, isMulti);
+        onMagnetSelect?.(hoveredEdge.faceId, hoveredEdge.edgeIndex, isDoubleWithCtrl);
         return;
       }
       if (e.button === 0) {
@@ -654,7 +655,7 @@ export const Canvas2D: React.FC<Canvas2DProps> = ({
            onEmptyShortcut?.(shortcut);
          }
        }
-       handleSelectMouseDown(worldPos, isMulti, e.button === 0 && e.detail === 2 && (e.ctrlKey || e.metaKey));
+       handleSelectMouseDown(worldPos, isMulti, isDoubleWithCtrl);
     }
   };
 

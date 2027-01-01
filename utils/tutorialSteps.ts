@@ -45,6 +45,8 @@ export interface TutorialStep {
   only3D?: boolean;
   /** The picture shows this solid, and without isDone the step is done when it is folded. */
   goal?: SolidName;
+  /** Angles that are only close do not count, because they are met by chance when one turns the hinges to see what meets. */
+  isExact?: boolean;
   /** Only pictures, of what the nets look like when they are folded. */
   shows?: SolidName[];
   /** A flat net beside the solid. */
@@ -380,8 +382,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'star',
     title: { en: 'Three solutions', sl: 'Tri rešitve' },
     tool: {
-      en: '{magnetEqualTool} finds one angle for many hinges. {click} marks a hinge, {Ctrl} + {click} all of its kind, {Enter} twice ends the marking. Then pick two corners that have to meet. {←} and {→} show the other solutions.',
-      sl: '{magnetEqualTool} najde skupni kot za več pregibov. {klik} označi pregib, {Ctrl} + {klik} vse enake, dvakratni {Enter} konča označevanje. Nato izbereš dve oglišči, ki se morata stakniti. {←} in {→} pokažeta druge rešitve.'
+      en: '{magnetEqualTool} finds one angle for many hinges. {click} marks a hinge, {Ctrl} + {double click} all of its kind, {Enter} twice ends the marking. Then pick two corners that have to meet. {←} and {→} show the other solutions.',
+      sl: '{magnetEqualTool} najde skupni kot za več pregibov. {klik} označi pregib, {Ctrl} + {dvojni klik} vse enake, dvakratni {Enter} konča označevanje. Nato izbereš dve oglišči, ki se morata stakniti. {←} in {→} pokažeta druge rešitve.'
     },
     task: {
       en: 'Seven triangles with equal angles close in three different shapes. Find the star.',
@@ -390,18 +392,20 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     scene: NETS.star,
     show3D: true,
     goal: 'starPyramid',
+    isExact: true,
     button: 'Open Magnet Modes'
   },
   {
     id: 'greatDodecahedron',
     title: { en: 'Crossing pentagons', sl: 'Prebodeni petkotniki' },
     task: {
-      en: 'Turn twelve pentagons into this star. Five of them meet at every tip and pass through each other.',
-      sl: 'Iz dvanajstih petkotnikov sestavi to zvezdo. V vsaki konici se jih stakne pet in gredo drug skozi drugega.'
+      en: 'Fold the net into this star. Five pentagons meet at every tip and pass through each other.',
+      sl: 'Iz mreže sestavi to zvezdo. V vsaki konici se stakne pet petkotnikov, ki gredo drug skozi drugega.'
     },
     scene: NETS.greatDodecahedron,
     show3D: true,
-    goal: 'greatDodecahedron'
+    goal: 'greatDodecahedron',
+    isExact: true
   },
   {
     id: 'antiprism',
@@ -417,6 +421,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     scene: NETS.antiprism,
     show3D: true,
     goal: 'antiprism',
+    isExact: true,
     button: 'Open Magnet Modes'
   },
   {
@@ -428,7 +433,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     },
     scene: NETS.snubCube,
     show3D: true,
-    goal: 'snubCube'
+    goal: 'snubCube',
+    isExact: true
   },
   {
     id: 'pacman',

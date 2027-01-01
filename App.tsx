@@ -19,7 +19,7 @@ import {
   compute3DLayout, parseCustomShape, solveMagnetFold, solveMagnetFoldByHingesAndVertices, solveMagnetFoldByHingesAndEdges, edgesHaveMatchingLength, areFaceDefinitionsEquivalent,
   getRegularMagnetGuidePreview, getVertexMagnetGuidePreview, getEdgeMagnetGuidePreview, getSingleHingeMagnetGuidePreview, MagnetGuidePreview3D
 } from './utils/math';
-import { EqualAnglePicks, EqualAnglePreview, NO_EQUAL_ANGLE_PICKS, confirmHinges, getEqualAnglePreview, getHingesOfSameKind, toggleHinge, togglePairPick } from './utils/equalAngles';
+import { EqualAnglePicks, EqualAnglePreview, NO_EQUAL_ANGLE_PICKS, confirmHinges, getEqualAnglePreview, getHingesOfSameKind, toggleHinge, toggleKind, togglePairPick } from './utils/equalAngles';
 import { EqualAnglePopup } from './components/EqualAnglePopup';
 import { MeasurePanel } from './components/MeasurePanel';
 import { PICKS_NEEDED, addPick, resolvePicks } from './utils/measure';
@@ -408,9 +408,10 @@ const App: React.FC = () => {
     setPickSteps(NO_PICK_STEPS);
     setEqualAngleProblem(null);
   }, []);
-  const setEqualAnglePicks = useCallback((picks: EqualAnglePicks) => {
+  const setEqualAnglePicks = useCallback((picks: EqualAnglePicks, isSameStep = false) => {
     if (picks === equalAnglePicks) return;
     setEqualAnglePicksOnly(picks);
+    if (isSameStep) return;
     setPickSteps(({ undo: steps }) => ({ undo: [...steps, equalAnglePicks], redo: [] }));
   }, [equalAnglePicks]);
 
@@ -1633,9 +1634,12 @@ const App: React.FC = () => {
     return true;
   }, [applyMagnetShape, applyMagnetUpdates, buildMagnetPreview, clearMagnetSelection, get3DRootId, getMagnetResultSignature, net, normalizeMagnetRequest, pushHistory, selectedMagnetPreviewIndex, solveMagnetRequest]);
 
-  const pickForEqualAngles = useCallback((pick: MagnetEdge | MagnetVertex, isMulti: boolean) => {
+  const pickForEqualAngles = useCallback((pick: MagnetEdge | MagnetVertex, isWholeKind: boolean) => {
     if (!equalAnglePicks.picksPairs) {
-      if ('edgeIndex' in pick) setEqualAnglePicks(toggleHinge(net, equalAnglePicks, pick, isMulti !== otherSettings.clickMarksAllHinges));
+      if (!('edgeIndex' in pick)) return;
+      // A double click comes as two clicks, and both are taken back together.
+      if (isWholeKind) setEqualAnglePicks(toggleKind(net, equalAnglePicks, pick), true);
+      else setEqualAnglePicks(toggleHinge(net, equalAnglePicks, pick));
       return;
     }
     const picks = togglePairPick(equalAnglePicks, pick);
@@ -1645,7 +1649,7 @@ const App: React.FC = () => {
     const { candidates, error = null } = picks.pairs.length > 0 ? getEqualAnglePreview(net, picks) : { candidates: [] };
     setEqualAngleProblem(error);
     if (candidates.length > 0) applyMagnetShape(net, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
-  }, [applyMagnetShape, equalAnglePicks, net, otherSettings.clickMarksAllHinges, pushHistory, setEqualAnglePicks]);
+  }, [applyMagnetShape, equalAnglePicks, net, pushHistory, setEqualAnglePicks]);
 
   // The shapes of a ring differ everywhere, not at one point that could be picked in 3D. The nearest one is applied at once.
   useEffect(() => {
@@ -1718,7 +1722,7 @@ const App: React.FC = () => {
   }, [handleReverseLastMagnet, shortcuts.reverseLastMagnet]);
 
   // ---------------- MAGNET TOOL LOGIC ----------------
-  const handleMagnetSelect = useCallback((faceId: string, edgeIdx: number, isMulti: boolean = false) => {
+  const handleMagnetSelect = useCallback((faceId: string, edgeIdx: number, isDoubleWithCtrl = false) => {
     // Both sides of a link between nets are the same hinge.
     const link = getConnectionForFaceEdge(net, faceId, edgeIdx);
     if (link?.separate) [faceId, edgeIdx] = [link.faceAId, link.edgeAIndex];
@@ -1728,7 +1732,7 @@ const App: React.FC = () => {
 
     if (picksMagnetVertices || magnetMode === 'auto') return;
     if (magnetMode === 'equal') {
-      pickForEqualAngles(clickedEdge, isMulti);
+      pickForEqualAngles(clickedEdge, isDoubleWithCtrl);
       return;
     }
     if (magnetMode !== 'regular' && !picksMagnetTargets && !isHingeEdge(clickedEdge)) return;
@@ -2384,9 +2388,7 @@ const App: React.FC = () => {
       if (open > 0) return t('Equal hinge angles: group {group} has {hinges}. Press Enter when it is complete', { group, hinges: count(open, 'hinge') });
       if (group > 1) return t('Equal hinge angles: click the hinges of group {group}, or press Enter again if there are no more', { group });
       if (!magnetShapes) {
-        return t(otherSettings.clickMarksAllHinges
-          ? 'Equal hinge angles: click a hinge to mark all of its kind (Ctrl+click: only this one)'
-          : 'Equal hinge angles: click the hinges that share one angle (Ctrl+click: all of its kind)');
+        return t('Equal hinge angles: click the hinges that share one angle (Ctrl+double click: all of its kind)');
       }
       const { candidates, index } = magnetShapes;
       const angles = candidates[index].angles.map(angle => `${angle.toFixed(4)}°`).join(', ');
@@ -2396,7 +2398,7 @@ const App: React.FC = () => {
     return t(equalAngleTarget === 'edge'
       ? 'Equal hinge angles: click 2 edges that have to meet ({n}/2)'
       : 'Equal hinge angles: click 2 vertices that have to meet ({n}/2)', { n: waiting ? 1 : 0 });
-  }, [equalAnglePicks, equalAngleProblem, magnetShapes, equalAngleTarget, language, otherSettings.clickMarksAllHinges]);
+  }, [equalAnglePicks, equalAngleProblem, magnetShapes, equalAngleTarget, language]);
   const magnetInstruction = useMemo(() => {
     const confirmSuffix = magnetRequiresEnter ? ` ${t('Press Enter to apply.')}` : '';
     const validationError = currentMagnetRequestState.validationError;

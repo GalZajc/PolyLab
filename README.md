@@ -51,7 +51,7 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 - With either of them, press `Enter` after the first hinge to turn only that one. All other folds stay as they are.
 - `Ctrl+Shift+M`: magnet for hinges with equal angles, see below.
 - `Shift+Alt+M`: automatic magnet for a whole net, see below.
-- `Ctrl` + double click on a hinge: select all hinges of the same kind, to type one angle for them.
+- `Ctrl` + double click on a hinge: select all hinges of the same kind, to type one angle for them, or mark them in the magnet for equal angles. A click and `Ctrl` + click always take one hinge in the magnets.
 - All magnets show the edges or vertices that can be picked next in white.
 - Double left click by default: reverse the last magnet fold.
 
@@ -92,7 +92,7 @@ It glues the open edges in pairs and folds step by step: as soon as a corner is 
 
 It finds the angles of many hinges at once, without helper faces: the hinges of a group all turn by the same unknown angle.
 
-1. Click the hinges that share an angle. `Ctrl` + click marks every hinge between the same two kinds of faces; a setting swaps the two. `Ctrl+Z` and `Ctrl+Y` take marks back and repeat them. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
+1. Click the hinges that share an angle. `Ctrl` + double click marks every hinge between the same two kinds of faces. `Ctrl+Z` and `Ctrl+Y` take marks back and repeat them. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
 2. Press `Enter` once more when there are no more groups.
 3. Click two vertices that have to meet, or two edges; the small menu switches between them. As soon as they determine all the angles, the net folds, without `Enter`. `←` and `→` switch to the other possible shapes; one undo takes the whole fold back.
 4. If an angle is still free, nothing folds yet and the message says so. Pick another pair; there can be any number of them.

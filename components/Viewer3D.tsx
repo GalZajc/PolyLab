@@ -55,7 +55,7 @@ interface Viewer3DProps {
   hingeEdges: MagnetEdge[] | null;
   /** Hinges in rings of faces, while they are shown or folded. */
   blinkingEdges: { edges: MagnetEdge[]; color: string } | null;
-  onMagnetSelect?: (faceId: string, edgeIdx: number, isMulti: boolean) => void;
+  onMagnetSelect?: (faceId: string, edgeIdx: number, isDoubleWithCtrl: boolean) => void;
   /** The edge picked first with a link tool, in this view or in 2D. */
   linkSource?: { faceId: string; edgeIndex: number } | null;
   onCutHinge: (connectionId: string) => void;
@@ -1197,8 +1197,9 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     clickEdge: (faceId: string, edgeIndex: number, connId: string | undefined, event: any) => {
       if (picksMagnetVertices || picksWholeNets || (isMeasuring && measureKind === 'faceAngle')) return; // the face behind the edge gets the click
       event.stopPropagation();
+      const isDoubleWithCtrl = event.nativeEvent.detail === 2 && (event.nativeEvent.ctrlKey || event.nativeEvent.metaKey);
       if (activeTool === 'magnet' && onMagnetSelect) {
-        onMagnetSelect(faceId, edgeIndex, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
+        onMagnetSelect(faceId, edgeIndex, isDoubleWithCtrl);
       } else if (activeTool === 'scissors') {
         if (connId) onCutHinge(connId);
       } else if (isLinking) {
@@ -1206,7 +1207,7 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       } else if (isMeasuring) {
         onMeasurePick({ faceId, edgeIndex });
       } else if (activeTool === 'select' && connId) {
-        if (event.nativeEvent.detail === 2 && (event.nativeEvent.ctrlKey || event.nativeEvent.metaKey)) onSelectHingesOfKind(connId);
+        if (isDoubleWithCtrl) onSelectHingesOfKind(connId);
         else onSelectConnection(connId, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
       }
     }

@@ -12,6 +12,7 @@ import { NetPicture, SolidPicture } from './SolidPicture';
 const CHECK_INTERVAL = 250; // ms
 const WINDOW_MARGIN = 12;   // px
 const BOTTOM_BAR_HEIGHT = 56;
+const GRIP = { width: 110, height: 38 }; // px of the title that stay in sight when the window is dragged over the edge
 const PICTURE_SIZE = 150;
 
 interface TutorialProps {
@@ -50,6 +51,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
   const windowRef = useRef<HTMLDivElement>(null);
   const shiftRef = useRef({ x: 0, y: 0 }); // where the user dragged the window, for all steps
   const [flashes, setFlashes] = useState(false); // until the window is moved, and only when the tutorial begins
+  const isOverEdgeRef = useRef(false); // the user left it partly outside
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const progressRef = useRef<StepProgress | null>(null);
   const stateRef = useRef(state);
@@ -74,15 +76,23 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
     saveTutorialState({ isHidden: hides || index === TUTORIAL_STEPS.length - 1, step: index === TUTORIAL_STEPS.length - 1 ? null : next.id });
   };
 
-  /** Moves the window to where the user dragged it, or only as far as all of it is visible. */
+  /** Moves the window to where the user dragged it. It may go over the edge only if the user wants that, and never with all of its title. */
   const placeWindow = () => {
     const element = windowRef.current;
     if (!element) return shiftRef.current;
     const { offsetWidth, offsetHeight } = element;
-    const place = {
-      x: Math.min(0, Math.max(2 * WINDOW_MARGIN + offsetWidth - window.innerWidth, shiftRef.current.x)),
-      y: Math.max(2 * WINDOW_MARGIN + BOTTOM_BAR_HEIGHT + offsetHeight - window.innerHeight, Math.min(BOTTOM_BAR_HEIGHT, shiftRef.current.y))
+    const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+    const { x, y } = shiftRef.current;
+    const inside = {
+      x: clamp(x, 2 * WINDOW_MARGIN + offsetWidth - window.innerWidth, 0),
+      y: clamp(y, 2 * WINDOW_MARGIN + BOTTOM_BAR_HEIGHT + offsetHeight - window.innerHeight, BOTTOM_BAR_HEIGHT)
     };
+    const reachable = {
+      x: clamp(x, WINDOW_MARGIN + GRIP.width - window.innerWidth, WINDOW_MARGIN + offsetWidth - GRIP.width),
+      y: clamp(y, WINDOW_MARGIN + BOTTOM_BAR_HEIGHT + offsetHeight - window.innerHeight, WINDOW_MARGIN + BOTTOM_BAR_HEIGHT + offsetHeight - GRIP.height)
+    };
+    if (dragRef.current) isOverEdgeRef.current = reachable.x !== inside.x || reachable.y !== inside.y;
+    const place = isOverEdgeRef.current ? reachable : inside;
     element.style.translate = `${place.x}px ${place.y}px`;
     return place;
   };
@@ -126,7 +136,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
           checkedNet = current.net;
           const folded = !isSolved && step.fold?.(current.net);
           if (folded) onSceneRef.current(folded, true);
-          isSolved ||= !!folded || hasSolid(current.net, step.goal!);
+          isSolved ||= !!folded || hasSolid(current.net, step.goal!, step.isExact);
         }
       } else isSolved = !!step.isDone?.(current, progress);
       if (isSolved) setIsDone(true);
