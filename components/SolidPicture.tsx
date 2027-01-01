@@ -10,6 +10,7 @@ const OWN_VIEWS: Partial<Record<SolidName, typeof START_VIEW>> = {
   starPyramid: { turn: 0.42, tilt: 1.05 },
   corner: { turn: 0.42, tilt: 0.9 },
   pentagonAndHeptagon: { turn: -0.6, tilt: 0.38 },
+  pacman: { turn: -0.6, tilt: 0.12 },
   twoHexagons: { turn: -0.6, tilt: 0.38 }
 };
 const DRAG_SPEED = 0.012; // radians per pixel

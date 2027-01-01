@@ -1673,10 +1673,10 @@ const App: React.FC = () => {
     setLastMagnetAction(null);
     const worker = new Worker(new URL('./utils/autoFold.worker.ts', import.meta.url), { type: 'module' });
     const fail = (text: string) => { setNetToFold(null); setMessage(text); };
-    worker.onmessage = ({ data: { shapes, problem } }: MessageEvent<ClosedShapes>) => {
+    worker.onmessage = ({ data: { shapes, problem, isCut } }: MessageEvent<ClosedShapes>) => {
       if (problem === 'lengths') return fail(t('This net cannot be closed, because its open edges have no partners of the same length.'));
       if (problem === 'holes') return fail(t('This net cannot be closed, because its faces already form a loop.'));
-      if (shapes.length === 0) return fail(t('No closed polyhedron was found for this net.'));
+      if (shapes.length === 0) return fail(t(isCut ? 'No closed polyhedron was found in time. With larger nets this can happen.' : 'No closed polyhedron was found for this net.'));
       setNetToFold(null);
       // Folded to the side where the net is folded already, and as the next shape to the other side.
       const turn = net.connections.reduce((sum, { id, foldAngle = 0 }) => sum + (id in shapes[0] ? Math.sign(foldAngle) : 0), 0) > 0 ? 1 : -1;

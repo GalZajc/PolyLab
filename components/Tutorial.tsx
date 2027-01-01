@@ -259,7 +259,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
                 <SolidPicture solid={step.goal} size={PICTURE_SIZE} title={t('Drag to turn it')} />
                 {netPicture && <NetPicture net={netPicture} size={PICTURE_SIZE} />}
               </div>
-              {step.goal !== 'stone' && describeFaces(getSolid(step.goal), step.goal)}
+              {step.goal !== 'pacman' && describeFaces(getSolid(step.goal), step.goal)}
             </div>
           )}
         </div>

@@ -18,7 +18,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 At the first start PolyLab offers a tutorial of 20 to 40 minutes: 33 short steps, most of them puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. Some steps have a hint behind a button. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
 
-The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`, the body of the icon in `utils/tutorialIcon.ts`, the irregular stone in `utils/tutorialStone.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
+The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`, the body of the icon in `utils/tutorialIcon.ts`, Pac-Man in `utils/tutorialPacman.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
 
 ## Views And Editing
 
@@ -86,7 +86,7 @@ Cuts are found in `utils/cuts.ts`. Rings are folded in `utils/ringFold.ts` and b
 
 Click a net, or select it first, and it folds into a closed polyhedron that does not run through itself. `←` and `→` fold it to the other side, and show other shapes if the net closes in more than one way. `Esc` stops a search.
 
-It looks for ways to glue the open edges in pairs, and then for the angles. Convex polyhedra come first and are found in well under a second up to about 60 faces. Others are found when they are small; the search ends after 50 seconds at most and may miss a shape that exists. The method is in `utils/autoFold.ts`, with its parameters at the top.
+It glues the open edges in pairs and folds step by step: as soon as a corner is closed from which at most three angles are unknown, these follow from the others, mostly in two ways, and the next corners follow from them. What does not fit is taken back. Only angles that are left in the end are looked for all at once, which works for small bodies. Convex polyhedra come first. Others are found in seconds, up to about 80 faces, if most of their corners follow from each other. The search ends after about 50 seconds and may miss a shape that exists. The method is in `utils/autoFold.ts` and `utils/cornerFold.ts`, with the parameters at the top.
 
 ## Magnet for Equal Hinge Angles
 

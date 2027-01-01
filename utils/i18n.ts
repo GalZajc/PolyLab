@@ -63,6 +63,7 @@ const SLOVENIAN = {
   'This net cannot be closed, because its open edges have no partners of the same length.': 'Ta mreža se ne more zapreti, ker njeni prosti robovi nimajo enako dolgih parov.',
   'This net cannot be closed, because its faces already form a loop.': 'Ta mreža se ne more zapreti, ker so njene ploskve že sklenjene v zanko.',
   'No closed polyhedron was found for this net.': 'Za to mrežo nisem našel zaprtega poliedra.',
+  'No closed polyhedron was found in time. With larger nets this can happen.': 'V predvidenem času nisem našel zaprtega poliedra. Pri večjih mrežah se to lahko zgodi.',
   'Click a hinge to cut it': 'Klikni pregib, da ga prerežeš',
   'Already connected!': 'Mreži sta že povezani!',
   'Invalid JSON': 'Datoteka ni veljaven JSON.',

@@ -1,7 +1,11 @@
 // The automatic magnet: folds a whole net into a closed polyhedron. First it looks for ways to glue the open edges in
 // pairs so that a sphere arises, then for the angles of the hinges, with the faces staying flat. A convex polyhedron
 // comes first; only if there is none, others that do not run through themselves are looked for.
+// As soon as a corner is closed from which at most three folds are unknown, these follow from the others, mostly in two
+// ways. So the folds spread from corner to corner while the edges are still being glued, and a wrong gluing shows early.
+// Only the folds that are left in the end are looked for all at once.
 import { PolyNet } from '../types';
+import { foldCorner } from './cornerFold';
 import { getConnectedComponent, getPolygonSignedArea } from './math';
 
 // ---- Parameters ----
@@ -22,6 +26,7 @@ const MAX_STARTS = 1000;
 const OUTWARDS = { threeFaces: 0.85, beyondFullTurn: 0.3, others: 0.7 }; // share of the attempts in which a hinge starts that way
 const GLUING_SHARE = 0.5;          // of the time at most for finding gluings, the rest for more attempts
 const MAX_GLUINGS = 20000;
+const FIRST_TURN = 300;            // ms, for each of the two ways to search
 const MAX_STEPS = 60;
 const CLOSED = 1e-10;              // gap around a corner, radians,
 const CLOSED_ENOUGH = 3e-5;        // and what is accepted if the lengths are not exact
@@ -58,6 +63,8 @@ interface Gluing {
   outwards: Float64Array;
   /** Edges with the same number fold to the same side. */
   groups: Int32Array;
+  /** Folds that are settled already. */
+  settled: (number | undefined)[];
 }
 
 const TWO_PI = 2 * Math.PI;
@@ -79,6 +86,14 @@ class Gluer {
   private sums: number[] = [0];                // what a corner can still get, ascending
   private leastDeficit = 0;
   private known: number[] = [];                // folds that corners of three faces ask for, by side
+  private readonly corners: number[][] = [];   // the closed ones, as the sides around them
+  private readonly cornerOf: number[] = [];    // by side
+  private folds: (number | undefined)[] = [];  // that are settled, by side
+  private readonly trail: number[] = [];       // sides in the order in which they were settled
+  private waiting: number[] = [];              // corners to look at again
+  private detours = Infinity;                  // that are still allowed
+  private isTrusting = false;                  // the way to search, see searchInTurns
+  private isShort = false;                     // something was left out for want of detours
   private gluings: Gluing[] = [];
   private round: Round = 'convex';
   private until = 0;
@@ -135,7 +150,8 @@ class Gluer {
       this.isCut = false;
       const end = this.until;
       if (round === 'nonconvex') this.until -= (1 - GLUING_SHARE) * time;
-      this.search(othersTime);
+      if (round === 'nonconvex') this.searchInTurns(othersTime, end);
+      else this.search(othersTime);
       if (round === 'nonconvex' && this.found.length === 0) {
         this.until = end;
         this.tryAgain(othersTime);
@@ -187,6 +203,7 @@ class Gluer {
       this.closedCount += 1;
       this.closedDeficit += TWO_PI - corners.reduce((sum, side) => sum + angles[side], 0);
       this.cornerCount += corners.length;
+      this.addCorner(corners);
     });
     const edgeCount = sideCount / 2;
     this.vertexCount = edgeCount - this.faces.length + 2;
@@ -216,6 +233,8 @@ class Gluer {
 
   private start(round: Round, time: number) {
     this.round = round;
+    this.isTrusting = false;
+    this.detours = Infinity;
     this.until = performance.now() + time;
     this.known = [];
     this.gluings = [];
@@ -234,6 +253,9 @@ class Gluer {
     }
     this.sums = round === 'nonconvex' || sums.length >= MAX_SUMS ? [] : sums;
     this.leastDeficit = this.getLeastDeficit(0);
+    this.folds = new Array(this.sideCount).fill(undefined);
+    this.trail.length = 0;
+    this.waiting = this.corners.map((_, k) => k);
   }
 
   private getLimit() {
@@ -305,11 +327,96 @@ class Gluer {
     return best!;
   }
 
-  private search(othersTime: number) {
-    if (this.found.length >= MAX_SHAPES) return;
-    if (performance.now() > this.until) { this.isCut = true; return; }
+  /**
+   * Two ways to search in turn, each time for longer, because either can get lost where the other is quick. One tries the
+   * edge with the fewest partners and everything that follows from it. The other goes where most is known and trusts the
+   * first impression, so gluings that often go against it come later.
+   */
+  private searchInTurns(othersTime: number, lastEnd: number) {
+    let end = this.until;
+    let allowed = 0;
+    for (let time = FIRST_TURN; ; time *= 2) {
+      for (const isTrusting of [true, false]) {
+        this.isTrusting = isTrusting;
+        const turnEnd = Math.min(end, performance.now() + time);
+        do {
+          this.until = turnEnd;
+          this.isCut = false;
+          this.isShort = false;
+          this.detours = isTrusting ? allowed : Infinity;
+          this.gluings = [];
+          this.waiting = this.corners.map((_, k) => k);
+          this.search(othersTime);
+          if (this.found.length > 0 && this.isShort && !this.isCut) { // the other way also finds all others
+            this.isTrusting = false;
+            this.isShort = false;
+            this.detours = Infinity;
+            this.waiting = this.corners.map((_, k) => k);
+            this.search(othersTime);
+          }
+          if (this.found.length > 0 || (!this.isCut && !this.isShort)) return; // or there is nothing
+          if (!this.isCut) allowed = Math.max(1, 2 * allowed);
+        } while (!this.isCut);
+        if (performance.now() >= end && this.gluings.length === 0) end = lastEnd;
+        if (performance.now() >= end) return;
+      }
+    }
+  }
+
+  /** What is known about the corner that closes when an edge is glued to the next one. Null if it cannot be closed. */
+  private judge({ edges }: Border, edge: number): { unknown: number; isFlat: boolean } | null {
+    const { mates, next, angles, folds } = this;
+    const [a, b] = [edges[edge], edges[(edge + 1) % edges.length]];
+    const sides = [b];
+    for (let side = next[a]; side !== b; side = next[mates[side]]) sides.push(side);
+    const list = sides.map(side => folds[side]);
+    const unknown = list.reduce<number>((sum, fold) => sum + Number(fold === undefined), 0);
+    if (unknown > 3) return { unknown, isFlat: false };
+    const ways = foldCorner(list, sides.map(side => angles[next[side === b ? a : mates[side]]]));
+    if (!ways) return { unknown, isFlat: true };
+    const possible = ways.filter(way => way.every(fold => Math.abs(fold) < Math.PI - FOLDED_BACK));
+    return possible.length === 0 ? null : { unknown, isFlat: possible.every(way => way.some(fold => Math.abs(fold) < FOLDED_BACK)) };
+  }
+
+  /** The edge that closes the corner about which most is known when it is glued to the next one. */
+  private getPlainest(slack: number): { index: number; edge: number; partners: number[] } | null {
     const { borders } = this;
-    if (borders.length === 0) { this.solveAngles(othersTime); return; }
+    let best: { index: number; edge: number } | null = null;
+    let least = 4;
+    let fullest = 0;
+    borders.forEach((border, index) => border.edges.forEach((a, edge) => {
+      const { edges, sums, counts } = border;
+      const second = (edge + 1) % edges.length;
+      if (second === edge || this.lengthClasses[a] !== this.lengthClasses[edges[second]] || !this.canClose(sums[second], counts[second], slack)) return;
+      const judged = this.judge(border, edge);
+      if (!judged || judged.isFlat || judged.unknown > least || (judged.unknown === least && sums[second] < fullest + ANGLE_TOLERANCE)) return; // sharp corners are rare
+      [best, least, fullest] = [{ index, edge }, judged.unknown, sums[second]];
+    }));
+    if (!best) return null;
+    const { index, edge } = best;
+    return { index, edge, partners: this.getPartners(borders[index], edge, Infinity, slack) };
+  }
+
+  /** False if it was clear at once that this does not lead on. */
+  private search(othersTime: number): boolean {
+    if (this.found.length >= MAX_SHAPES) return true;
+    if (performance.now() > this.until) { this.isCut = true; return true; }
+    const settledBefore = this.trail.length;
+    const isFine = this.spread();
+    if (isFine) this.searchOn(othersTime);
+    this.forget(settledBefore);
+    return isFine;
+  }
+
+  /** Goes on with a corner that can be folded in two ways, or with an edge to glue. */
+  private searchOn(othersTime: number) {
+    const { borders } = this;
+    if (borders.length === 0) {
+      const ways = this.getWays();
+      if (ways) this.tryWays(ways, othersTime);
+      else this.solveAngles(othersTime);
+      return;
+    }
     const slack = this.getSlack();
     if (slack < 0 || 3 * (this.vertexCount - this.closedCount) > this.sideCount - this.cornerCount) return;
     let index = 0;
@@ -318,8 +425,14 @@ class Gluer {
       if (length === 0) return;
       if (length < borders[index].choice!.partners.length) index = k;
     }
+    if (borders[index].choice!.partners.length > 1) {
+      const ways = this.getWays();
+      if (ways) { this.tryWays(ways, othersTime); return; }
+    }
+    const plainest = this.isTrusting && borders[index].choice!.partners.length > 1 ? this.getPlainest(slack) : null;
+    if (plainest) index = plainest.index;
     const border = borders[index];
-    const { edge: first, partners } = border.choice!;
+    const { edge: first, partners } = plainest ?? border.choice!;
     const { edges, sums, counts } = border;
     const size = edges.length;
     const cut = (from: number, until: number, sum: number, count: number): Border => {
@@ -335,12 +448,22 @@ class Gluer {
     };
     // Edges close to each other first: for a body with arms and dents that is mostly right.
     const distance = (second: number) => Math.min((first - second + size) % size, (second - first + size) % size);
-    const order = this.round === 'nonconvex' ? [...partners].sort((a, b) => distance(a) - distance(b)) : partners;
+    let order = partners;
+    if (this.round === 'nonconvex') {
+      const judged = new Map(partners.map(second => [second, size > 2 && distance(second) === 1 ? this.judge(border, (first + 1) % size === second ? first : second) : undefined]));
+      // Two faces in one plane are rarely meant, so these come last.
+      const rank = (second: number) => (judged.get(second)?.isFlat ? size : distance(second));
+      order = partners.filter(second => judged.get(second) !== null).sort((a, b) => rank(a) - rank(b));
+    }
+    const detours = this.detours;
+    let used = 0;
     for (const second of order) {
+      if (used > detours) { this.isShort = true; break; }
       const [innerStart, outerStart] = [(first + 1) % size, (second + 1) % size];
       const [a, b] = [edges[first], edges[second]];
       const before = [this.closedCount, this.closedDeficit, this.cornerCount];
       const knownBefore = this.known;
+      const cornersBefore = this.corners.length;
       this.mates[a] = b;
       this.mates[b] = a;
       const rest = borders.filter((_, k) => k !== index);
@@ -353,10 +476,14 @@ class Gluer {
       }
       if (isFine) {
         this.borders = rest;
-        this.search(othersTime);
+        this.detours = detours - used;
+        if (this.search(othersTime)) used += 1;
+        this.detours = detours;
         this.borders = borders;
       }
       this.known = knownBefore;
+      this.waiting = [];
+      while (this.corners.length > cornersBefore) this.corners.pop()!.forEach(side => { this.cornerOf[side] = -1; });
       [this.closedCount, this.closedDeficit, this.cornerCount] = before;
       this.mates[a] = -1;
       this.mates[b] = -1;
@@ -389,7 +516,83 @@ class Gluer {
     this.closedCount += 1;
     this.closedDeficit += TWO_PI - sum;
     this.cornerCount += count;
+    this.addCorner(sides);
     return true;
+  }
+
+  private addCorner(sides: number[]) {
+    const index = this.corners.push(sides) - 1;
+    sides.forEach(side => { this.cornerOf[side] = index; });
+    this.waiting.push(index);
+  }
+
+  private foldAround(corner: number) {
+    const { mates, next, angles, folds } = this;
+    const sides = this.corners[corner];
+    return foldCorner(sides.map(side => folds[side]), sides.map(side => angles[next[mates[side]]]));
+  }
+
+  /** Takes over the folds of the unknown hinges around a corner. */
+  private settle(corner: number, way: number[]): boolean {
+    const { mates, folds, cornerOf } = this;
+    const unknown = this.corners[corner].filter(side => folds[side] === undefined);
+    for (let k = 0; k < unknown.length; k += 1) {
+      if (Math.abs(way[k]) > Math.PI - FOLDED_BACK || (this.round !== 'nonconvex' && way[k] < -KNOWN_TOLERANCE)) return false;
+      for (const side of [unknown[k], mates[unknown[k]]]) {
+        folds[side] = way[k];
+        this.trail.push(side);
+        if (cornerOf[side] >= 0) this.waiting.push(cornerOf[side]);
+      }
+    }
+    return true;
+  }
+
+  private forget(settledBefore: number) {
+    while (this.trail.length > settledBefore) this.folds[this.trail.pop()!] = undefined;
+  }
+
+  /** Settles what follows without a choice. False if a corner cannot be closed. */
+  private spread(): boolean {
+    while (this.waiting.length > 0) {
+      const corner = this.waiting.pop()!;
+      if (this.corners[corner].reduce((sum, side) => sum + Number(this.folds[side] === undefined), 0) > 2) continue;
+      const ways = this.foldAround(corner);
+      if (ways && (ways.length === 0 || !this.settle(corner, ways[0]))) { this.waiting = []; return false; }
+    }
+    return true;
+  }
+
+  /** A corner with three unknown folds: next to settled ones, or else of three faces on its own. */
+  private getWays(): { corner: number; ways: number[][] } | null {
+    const isFirst = this.trail.length === 0;
+    for (const isNext of isFirst ? [false] : [true, false]) {
+      for (let corner = 0; corner < this.corners.length; corner += 1) {
+        const sides = this.corners[corner];
+        if (sides.reduce((sum, side) => sum + Number(this.folds[side] === undefined), 0) !== 3 || isNext === (sides.length === 3)) continue;
+        const ways = this.foldAround(corner);
+        if (!ways) continue;
+        const getSum = (way: number[]) => way.reduce((sum, fold) => sum + fold, 0);
+        const isFull = sides.reduce((sum, side) => sum + this.angles[side], 0) > TWO_PI + ANGLE_TOLERANCE;
+        ways.sort((a, b) => (isFull ? -1 : 1) * (getSum(b) - getSum(a))); // outwards first, but inwards with more than a full turn
+        return { corner, ways: isFirst ? ways.slice(0, 1) : ways }; // at first the other way is only the mirrored one
+      }
+    }
+    return null;
+  }
+
+  private tryWays({ corner, ways }: { corner: number; ways: number[][] }, othersTime: number) {
+    const detours = this.detours;
+    let used = 0;
+    for (const way of ways) {
+      if (used > detours) { this.isShort = true; break; }
+      const settledBefore = this.trail.length;
+      this.detours = detours - used;
+      if (this.settle(corner, way) && this.search(othersTime)) used += 1;
+      this.detours = detours;
+      this.waiting = [];
+      this.forget(settledBefore);
+      if (this.isCut || this.found.length >= MAX_SHAPES) return;
+    }
   }
 
   private random() { // the same results every time
@@ -404,6 +607,7 @@ class Gluer {
     const gluing = this.createGluing();
     if (!gluing) return;
     const starts = this.round === 'nonconvex' ? NONCONVEX_STARTS : CONVEX_STARTS;
+    if (!gluing.settled.includes(undefined)) { this.tryAngles(gluing, 0, othersTime); return; }
     for (let n = 0; n < starts; n += 1) if (this.tryAngles(gluing, n, othersTime)) return;
     if (this.round === 'nonconvex' && this.gluings.length < MAX_GLUINGS) this.gluings.push(gluing);
   }
@@ -428,6 +632,8 @@ class Gluer {
       corners.forEach(side => { guess[edgeOf[side]] += (Math.PI - 2 * Math.asin(half)) / 2; });
     });
     known.forEach((fold, side) => { guess[edgeOf[side]] = fold; });
+    const settled: Gluing['settled'] = new Array(edgeCount).fill(undefined);
+    this.folds.forEach((fold, side) => { settled[edgeOf[side]] = fold; });
     // Around a corner of three faces all hinges fold to the same side, so these go together.
     const groups = Int32Array.from(guess, (_, edge) => edge);
     const getGroup = (edge: number): number => (groups[edge] === edge ? edge : (groups[edge] = getGroup(groups[edge])));
@@ -441,14 +647,15 @@ class Gluer {
     vertices.filter(corners => corners.reduce((sum, side) => sum + angles[side], 0) > TWO_PI + ANGLE_TOLERANCE)
       .forEach(corners => corners.forEach(side => { outwards[edgeOf[side]] = OUTWARDS.beyondFullTurn; }));
     known.forEach((_, side) => { outwards[edgeOf[side]] = OUTWARDS.threeFaces; });
-    return { mates: mates.slice(), edgeOf, loops, guess, outwards, groups: groups.map(getGroup) };
+    return { mates: mates.slice(), edgeOf, loops, guess, outwards, groups: groups.map(getGroup), settled };
   }
 
   /** One attempt, from an angle for every edge. Around every vertex the faces have to come back to the first one. */
-  private tryAngles({ mates, edgeOf, loops, guess, outwards, groups }: Gluing, attempt: number, othersTime: number): boolean {
+  private tryAngles({ mates, edgeOf, loops, guess, outwards, groups, settled }: Gluing, attempt: number, othersTime: number): boolean {
     const isConvexRound = this.round !== 'nonconvex';
     const signs = new Map<number, number>();
     const from = guess.map((value, edge) => {
+      if (settled[edge] !== undefined) return settled[edge]!;
       if (isConvexRound) return Math.max(0.02, value) * (attempt === 0 ? 1 : 0.6 + 0.8 * this.random());
       const group = groups[edge];
       if (!signs.has(group)) signs.set(group, this.random() < outwards[edge] ? 1 : -1);
@@ -469,7 +676,7 @@ class Gluer {
     this.tried.add(key);
     if (!isConvexRound && runsThroughItself(placed, this.faces.map(({ first, points }) => points.map((_, k) => edgeOf[first + k])))) return false;
     this.found.push({ folds: bySide.map(fold => sign * fold), volume: Math.abs(volume) });
-    this.until = Math.min(this.until, performance.now() + othersTime);
+    if (this.found.length === 1) this.until = performance.now() + othersTime;
     return isConvexRound; // a convex polyhedron is the only one with this gluing
   }
 

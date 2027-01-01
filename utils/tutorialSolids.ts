@@ -1,6 +1,6 @@
 // The solids of the tutorial: their shape for the pictures, the nets the steps start with, and the check of what the user folded.
 import { createIcon, createIconSpikes, getIconTriangles } from './tutorialIcon';
-import { createStone } from './tutorialStone';
+import { createPacman, PACMAN_MOUTH } from './tutorialPacman';
 import { FaceDefinition, PlacedFace, Point3D, PolyNet, ShapeType } from '../types';
 import {
   applyMatrix4, compute3DLayout, createTrapezoidFaceDefinition, createTriangleFaceDefinition, cross3, distance3, dot3, getAlignTransform, getAllComponents,
@@ -50,7 +50,7 @@ const FOLDED = {
   spikedTetrahedron: () => createSpikedTetrahedron(true),
   greatDodecahedron: () => createGreatDodecahedron(180 - FOLD.dodecahedron),
   snubCube: () => createSnubCube(true),
-  stone: () => createStone(true),
+  pacman: () => createPacman(true),
   icon: () => createIcon()
 } satisfies Record<string, () => PolyNet>;
 
@@ -109,6 +109,16 @@ function createSolidFromNet(net: PolyNet): Solid {
   return { vertices: vertices.map(p => point(dot3(p, side), dot3(p, front), dot3(p, up))), faces };
 }
 
+/** Pac-Man looks at the viewer, with the upper side of his mouth above. */
+function turnPacman({ vertices, faces }: Solid, ids: string[]): Solid {
+  const [above, below] = PACMAN_MOUTH.map(id => average(faces[ids.indexOf(id)].map(corner => vertices[corner])));
+  const poles = faces[ids.indexOf(PACMAN_MOUTH[0])].filter(corner => faces[ids.indexOf(PACMAN_MOUTH[1])].includes(corner)).map(corner => vertices[corner]);
+  const back = normalize3(sub3(average(poles), average([above, below])));
+  const up = normalize3(sub3(above, below));
+  const right = cross3(back, up);
+  return { vertices: vertices.map(p => point(dot3(p, right), dot3(p, back), dot3(p, up))), faces };
+}
+
 const solids = new Map<SolidName, Solid>();
 export const getSolid = (name: SolidName): Solid => {
   const known = solids.get(name);
@@ -118,7 +128,8 @@ export const getSolid = (name: SolidName): Solid => {
   else {
     const net = FOLDED[name as keyof typeof FOLDED]();
     solid = createSolidFromNet(net);
-    if (name === 'icon' || name === 'stone') solid.colors = compute3DLayout(net).items.map(({ face }) => face.def.color);
+    if (name === 'pacman') solid = turnPacman(solid, compute3DLayout(net).items.map(({ face }) => face.id));
+    if (name === 'icon' || name === 'pacman') solid.colors = compute3DLayout(net).items.map(({ face }) => face.def.color);
   }
   solids.set(name, solid);
   return solid;
@@ -453,7 +464,7 @@ export const NETS = {
   greatDodecahedron: () => createGreatDodecahedron(0),
   antiprism: () => createAntiprism(),
   snubCube: () => createSnubCube(false),
-  stone: () => createStone(false),
+  pacman: () => createPacman(false),
   iconTriangles: () => joinNets(...getIconTriangles().map((triangle, k) => createNet(`triangle${k}`, [[triangle]], 0, 90 * (k - 1)))),
   icon: () => createIcon()
 };

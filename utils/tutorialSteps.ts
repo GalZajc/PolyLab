@@ -431,19 +431,19 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     goal: 'snubCube'
   },
   {
-    id: 'stone',
-    title: { en: 'Irregular stone', sl: 'Nepravilen kamen' },
+    id: 'pacman',
+    title: { en: 'Pac-Man', sl: 'Pacman' },
     tool: {
-      en: '{magnetAutoTool} folds a whole net into a closed polyhedron by itself. {click} on the net is enough.',
-      sl: '{magnetAutoTool} celo mrežo sam zapogne v zaprt polieder. Dovolj je {klik} na mrežo.'
+      en: '{magnetAutoTool} folds a whole net into a closed polyhedron by itself. {click} on the net is enough. With larger nets it may not manage.',
+      sl: '{magnetAutoTool} celo mrežo sam zapogne v zaprt polieder. Dovolj je {klik} na mrežo. Pri večjih mrežah morda ne bo uspel.'
     },
     task: {
-      en: 'Fold this stone. Every one of its angles is different.',
-      sl: 'Zapogni ta kamen. Vsak njegov kot je drugačen.'
+      en: 'Fold Pac-Man. It has more than 50 different angles.',
+      sl: 'Zapogni Pacmana. Ima več kot 50 različnih kotov.'
     },
-    scene: NETS.stone,
+    scene: NETS.pacman,
     show3D: true,
-    goal: 'stone',
+    goal: 'pacman',
     button: 'Open Magnet Modes'
   },
 
