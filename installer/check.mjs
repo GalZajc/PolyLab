@@ -7,6 +7,7 @@ import path from 'node:path';
 const [setup, dir] = process.argv.slice(2, 4).map(file => path.resolve(file));
 const name = process.argv[4] ?? 'PolyLab';
 const PORT = 9477;
+const ATTEMPTS = 3;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const waitFor = async (what, look, seconds = 60) => {
   for (let i = 0; i < seconds * 4; i += 1) {
@@ -23,7 +24,17 @@ process.on('uncaughtException', error => {
   process.exit(1);
 });
 
-execFileSync(setup, ['/S', `/D=${dir}`], { windowsVerbatimArguments: true });
+// On GitHub's computers the installation now and then ends with an error and works the next time.
+for (let attempt = 1; ; attempt += 1) {
+  try {
+    execFileSync(setup, ['/S', `/D=${dir}`], { windowsVerbatimArguments: true });
+    break;
+  } catch (error) {
+    console.log(`::warning::Installation ${attempt} of ${ATTEMPTS} ended with code ${error.status ?? error.code}.`);
+    if (attempt === ATTEMPTS) throw error;
+    await sleep(10000);
+  }
+}
 const exe = path.join(dir, `${name}.exe`);
 await waitFor('the installed program', async () => existsSync(exe));
 const app = spawn(exe, [`--remote-debugging-port=${PORT}`], { stdio: 'ignore' });
