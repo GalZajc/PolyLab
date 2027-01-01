@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { Point3D, PolyNet } from '../types';
 import { cross3, dot3, getShapeDefinition, normalize3, sub3 } from '../utils/math';
 import { getSolid, SolidName } from '../utils/tutorialSolids';
@@ -7,7 +8,9 @@ import { getSolid, SolidName } from '../utils/tutorialSolids';
 const START_VIEW = { turn: 0.42, tilt: 0.38 }; // radians around the vertical axis and towards the viewer
 const OWN_VIEWS: Partial<Record<SolidName, typeof START_VIEW>> = {
   starPyramid: { turn: 0.42, tilt: 1.05 },
-  boxes: { turn: 1.95, tilt: 0.3 } // into the shaft
+  corner: { turn: 0.42, tilt: 0.9 },
+  pentagonAndHeptagon: { turn: -0.6, tilt: 0.38 },
+  twoHexagons: { turn: -0.6, tilt: 0.38 }
 };
 const DRAG_SPEED = 0.012; // radians per pixel
 const LIGHT = normalize3({ x: -0.5, y: 0.8, z: 1 });
@@ -22,13 +25,16 @@ const getColor = (sides: number, own?: string) => {
   return [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
 };
 
-const rotate = ({ x, y, z }: Point3D, { turn, tilt }: typeof START_VIEW): Point3D => {
-  const [side, depth] = [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
-  return { x: side, y: z * Math.cos(tilt) - depth * Math.sin(tilt), z: z * Math.sin(tilt) + depth * Math.cos(tilt) };
-};
+/** To the right, up and towards the viewer. */
+const createView = ({ turn, tilt }: typeof START_VIEW) => new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(
+  new Vector3(Math.cos(turn), -Math.sin(turn) * Math.sin(tilt), Math.sin(turn) * Math.cos(tilt)),
+  new Vector3(Math.sin(turn), Math.cos(turn) * Math.sin(tilt), -Math.cos(turn) * Math.cos(tilt)),
+  new Vector3(0, Math.cos(tilt), Math.sin(tilt))
+));
+const rotate = ({ x, y, z }: Point3D, view: Quaternion): Point3D => new Vector3(x, y, z).applyQuaternion(view);
 
 /** Every pixel shows the nearest face, and a line runs where the nearest face changes. So it also suits open and self-crossing bodies. */
-function drawSolid(canvas: HTMLCanvasElement, solid: SolidName, view: typeof START_VIEW) {
+function drawSolid(canvas: HTMLCanvasElement, solid: SolidName, view: Quaternion) {
   const context = canvas.getContext('2d')!;
   const size = canvas.width;
   const { vertices, faces, colors: ownColors } = getSolid(solid);
@@ -78,11 +84,11 @@ function drawSolid(canvas: HTMLCanvasElement, solid: SolidName, view: typeof STA
   context.putImageData(image, 0, 0);
 }
 
-/** A solid that can be turned by dragging. */
+/** A solid that is turned by dragging, like the 3D view: always around the axis across the movement of the mouse. */
 export const SolidPicture: React.FC<{ solid: SolidName; size: number; title: string }> = ({ solid, size, title }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [view, setView] = useState(START_VIEW);
-  useEffect(() => setView(OWN_VIEWS[solid] ?? START_VIEW), [solid]);
+  const [view, setView] = useState(() => createView(OWN_VIEWS[solid] ?? START_VIEW));
+  useEffect(() => setView(createView(OWN_VIEWS[solid] ?? START_VIEW)), [solid]);
   useEffect(() => drawSolid(canvasRef.current!, solid, view), [solid, size, view]);
   return (
     <canvas
@@ -98,7 +104,10 @@ export const SolidPicture: React.FC<{ solid: SolidName; size: number; title: str
       onPointerMove={event => {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
         const { movementX, movementY } = event;
-        setView(({ turn, tilt }) => ({ turn: turn + DRAG_SPEED * movementX, tilt: tilt + DRAG_SPEED * movementY }));
+        const length = Math.hypot(movementX, movementY);
+        if (length === 0) return;
+        const step = new Quaternion().setFromAxisAngle(new Vector3(movementY / length, movementX / length, 0), DRAG_SPEED * length);
+        setView(before => step.multiply(before).normalize());
       }}
     />
   );

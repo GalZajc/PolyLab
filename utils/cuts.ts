@@ -27,7 +27,7 @@ export interface CutQuestion {
 
 const createId = () => Math.random().toString(36).slice(2, 11);
 
-const getEdge = (net: PolyNet, { faceId, edgeIndex }: MagnetEdge): Segment2D => {
+export const getEdge = (net: PolyNet, { faceId, edgeIndex }: MagnetEdge): Segment2D => {
   const { def, transform } = net.faces[faceId];
   return getEdgeWorldPoints(def.vertices, createTransform2D(transform.x, transform.y, transform.rotation), edgeIndex);
 };
@@ -55,10 +55,26 @@ const withJoints = (question: Omit<CutQuestion, 'net'>): CutQuestion => ({
   net: { ...question.apart, connections: [...question.apart.connections, ...question.joints.filter(joint => joint !== null)] }
 });
 
-/** Asked when the nets that `joint` glues touch along more edges than one. Only the edge that was picked is a hinge at first. */
+/**
+ * Asked when the nets that `joint` glues touch along more edges than one. Nothing is cut at first, except where the
+ * edges are apart in 3D because the nets are folded.
+ */
 export function askForCuts(before: PolyNet, apart: PolyNet, joint: Connection): CutQuestion | null {
   const pairs = getTouchingPairs(apart, joint);
-  return pairs.length > 1 ? withJoints({ before, apart, pairs, joints: pairs.map((_, index) => (index === 0 ? joint : null)) }) : null;
+  return pairs.length > 1 ? joinAll({ before, apart, pairs, joints: pairs.map((_, index) => (index === 0 ? joint : null)) }) : null;
+}
+
+const createJoint = ({ a, b }: EdgePair, foldAngle: number): Connection => ({ id: createId(), faceAId: a.faceId, edgeAIndex: a.edgeIndex, faceBId: b.faceId, edgeBIndex: b.edgeIndex, foldAngle });
+
+/** Makes hinges of all pairs that meet in 3D with the one hinge there is. */
+function joinAll(question: Omit<CutQuestion, 'net'>): CutQuestion {
+  const { net } = withJoints(question);
+  const { matrices } = compute3DLayout(net, question.pairs[0].a.faceId);
+  return withJoints({ ...question, joints: question.pairs.map((pair, index) => {
+    if (question.joints[index]) return question.joints[index];
+    const angle = getClosingAngle(net, matrices, pair);
+    return angle === null ? null : createJoint(pair, angle);
+  }) });
 }
 
 /** The fold angle of a hinge between two edges that already meet in 3D, otherwise null. */
@@ -86,10 +102,12 @@ export function toggleCut(question: CutQuestion, index: number): CutQuestion {
   }
   const pair = question.pairs[index];
   const angle = getClosingAngle(question.net, compute3DLayout(question.net, pair.a.faceId).matrices, pair);
+  if (angle !== null) {
+    joints[index] = createJoint(pair, angle);
+    return withJoints({ ...question, joints });
+  }
   // Edges that are apart in 3D cannot both be hinges, so the clicked one replaces the others.
-  if (angle === null) joints.fill(null);
-  joints[index] = { id: createId(), faceAId: pair.a.faceId, edgeAIndex: pair.a.edgeIndex, faceBId: pair.b.faceId, edgeBIndex: pair.b.edgeIndex, foldAngle: angle ?? 0 };
-  return withJoints({ ...question, joints });
+  return joinAll({ ...question, joints: joints.map((_, other) => (other === index ? createJoint(pair, 0) : null)) });
 }
 
 let ringsOf: { connections: Connection[]; rings: Map<string, string[]> } | null = null;
@@ -163,13 +181,19 @@ export function isTorn(net: PolyNet): boolean {
   });
 }
 
+export interface Cut {
+  ends: Segment2D;
+  /** The two edges by their number, and which part of each is cut. */
+  edges: { edge: number; from: number; to: number }[];
+}
+
 /** Where edges of different polygons lie on each other from opposite sides, also with only a part of their length. */
-export function findCuts(edges: { polygon: number; ends: Segment2D }[]): Segment2D[] {
-  const sorted = edges.map(({ polygon, ends: [p, q] }) => ({
-    polygon, p, q, length: Math.hypot(q.x - p.x, q.y - p.y),
+export function findCuts(edges: { polygon: number; ends: Segment2D }[]): Cut[] {
+  const sorted = edges.map(({ polygon, ends: [p, q] }, edge) => ({
+    edge, polygon, p, q, length: Math.hypot(q.x - p.x, q.y - p.y),
     minX: Math.min(p.x, q.x) - SAME_PLACE, maxX: Math.max(p.x, q.x), minY: Math.min(p.y, q.y) - SAME_PLACE, maxY: Math.max(p.y, q.y)
   })).sort((a, b) => a.minX - b.minX);
-  const cuts: Segment2D[] = [];
+  const cuts: Cut[] = [];
   sorted.forEach((a, index) => {
     const [ux, uy] = [(a.q.x - a.p.x) / a.length, (a.q.y - a.p.y) / a.length];
     for (let i = index + 1; i < sorted.length && sorted[i].minX <= a.maxX; i += 1) {
@@ -179,7 +203,13 @@ export function findCuts(edges: { polygon: number; ends: Segment2D }[]): Segment
       if (start.aside > SAME_PLACE || end.aside > SAME_PLACE) continue;
       const [from, to] = [Math.max(0, start.along), Math.min(a.length, end.along)];
       if (to - from > Math.min(SHORTEST_CUT, a.length / 2, b.length / 2)) {
-        cuts.push([{ x: a.p.x + ux * from, y: a.p.y + uy * from }, { x: a.p.x + ux * to, y: a.p.y + uy * to }]);
+        cuts.push({
+          ends: [{ x: a.p.x + ux * from, y: a.p.y + uy * from }, { x: a.p.x + ux * to, y: a.p.y + uy * to }],
+          edges: [
+            { edge: a.edge, from: from / a.length, to: to / a.length },
+            { edge: b.edge, from: (end.along - to) / b.length, to: (end.along - from) / b.length }
+          ]
+        });
       }
     }
   });
@@ -187,13 +217,38 @@ export function findCuts(edges: { polygon: number; ends: Segment2D }[]): Segment
 }
 
 /** Edges that a hinge does not join on the canvas. */
-export const getUnhingedEdges = (net: PolyNet, faceIds: string[]): MagnetEdge[] => faceIds.flatMap(faceId => (
+const getUnhingedEdges = (net: PolyNet, faceIds: string[]): MagnetEdge[] => faceIds.flatMap(faceId => (
   net.faces[faceId].def.vertices.map((_, edgeIndex) => ({ faceId, edgeIndex }))
 )).filter(edge => { const conn = getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex); return !conn || conn.separate; });
 
-/** All cuts on the canvas. */
-export function getNetCuts(net: PolyNet): Segment2D[] {
-  const faceIds = Object.keys(net.faces);
+/** Which parts of the edges of every face are cuts, by the face and then by the edge. A cut is only dashed, so the full line of the edge is left out there. */
+export type CutParts = Map<string, Map<number, [from: number, to: number][]>>;
+
+/** All cuts of the given faces. `getEnds` says where an edge lies. */
+export function getNetCuts(net: PolyNet, faceIds = Object.keys(net.faces), getEnds = (edge: MagnetEdge) => getEdge(net, edge)): { lines: Segment2D[]; parts: CutParts } {
   const polygonOf = new Map(faceIds.map((id, index) => [id, index]));
-  return findCuts(getUnhingedEdges(net, faceIds).map(edge => ({ polygon: polygonOf.get(edge.faceId)!, ends: getEdge(net, edge) })));
+  const edges = getUnhingedEdges(net, faceIds);
+  const cuts = findCuts(edges.map(edge => ({ polygon: polygonOf.get(edge.faceId)!, ends: getEnds(edge) })));
+  const parts: CutParts = new Map();
+  cuts.flatMap(cut => cut.edges).forEach(({ edge, from, to }) => {
+    const { faceId, edgeIndex } = edges[edge];
+    if (!parts.has(faceId)) parts.set(faceId, new Map());
+    parts.get(faceId)!.set(edgeIndex, [...(parts.get(faceId)!.get(edgeIndex) ?? []), [from, to]]);
+  });
+  return { lines: cuts.map(({ ends }) => ends), parts };
+}
+
+/** The outline of a polygon without its cuts, as an SVG path. */
+export function getOutlinePath(points: Point2D[], parts: Map<number, [number, number][]>): string {
+  return points.map((p, k) => {
+    const q = points[(k + 1) % points.length];
+    const at = (share: number) => `${p.x + (q.x - p.x) * share} ${p.y + (q.y - p.y) * share}`;
+    let path = '';
+    let done = 0;
+    [...(parts.get(k) ?? []).slice().sort(([a], [b]) => a - b), [1, 1]].forEach(([from, to]) => {
+      if (from - done > 1e-3) path += `M${at(done)}L${at(from)}`;
+      done = Math.max(done, to);
+    });
+    return path;
+  }).join('');
 }

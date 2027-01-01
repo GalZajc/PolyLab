@@ -393,7 +393,7 @@ export function getEqualAnglePreview(net: PolyNet, { groups, pairs }: Pick<Equal
 }
 
 /** The hinges of the same body that join the same two kinds of faces along an equally long edge. */
-function getHingesOfSameKind(net: PolyNet, edge: MagnetEdge): MagnetEdge[] {
+export function getHingesOfSameKind(net: PolyNet, edge: MagnetEdge): MagnetEdge[] {
   const hinge = getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex);
   if (!hinge) return [];
   const body = getConnectedComponent(net, edge.faceId);

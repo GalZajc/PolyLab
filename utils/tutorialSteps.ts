@@ -32,6 +32,8 @@ export interface TutorialStep {
   tool?: Record<Language, string>;
   /** What is to be done. */
   task?: Record<Language, string>;
+  /** Stays hidden until the user asks for it. */
+  hint?: Record<Language, string>;
   /** Neither of them. */
   note?: Record<Language, string>;
   /** The net on the canvas when the step begins. Without it the canvas stays as it is. */
@@ -43,6 +45,8 @@ export interface TutorialStep {
   only3D?: boolean;
   /** The picture shows this solid, and without isDone the step is done when it is folded. */
   goal?: SolidName;
+  /** Only pictures, of what the nets look like when they are folded. */
+  shows?: SolidName[];
   /** A flat net beside the solid. */
   netPicture?: () => PolyNet;
   /** The net is only laid out, and this folds it, or returns null while it is not right. */
@@ -60,6 +64,7 @@ const FEW_NETS = 5;
 
 const count = (net: PolyNet) => Object.keys(net.faces).length;
 const isFolded = (net: PolyNet, angle: number) => net.connections.length > 0 && net.connections.every(conn => Math.abs(Math.abs(conn.foldAngle) - angle) < FOLD_TOLERANCE);
+const hasTwoSquares = (net: PolyNet) => net.connections.some(({ faceAId, faceBId }) => [faceAId, faceBId].every(id => net.faces[id].def.vertices.length === 4));
 const hasFewNets = (net: PolyNet) => net.connections.filter(conn => conn.separate).length < FEW_NETS;
 
 export const TUTORIAL_STEPS: TutorialStep[] = [
@@ -116,7 +121,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     },
     scene: () => EMPTY,
     show3D: false,
-    isDone: ({ net }) => net.connections.length > 0,
+    isDone: ({ net }) => hasTwoSquares(net),
     button: 'Square'
   },
   {
@@ -131,7 +136,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       sl: 'Pokaži 3D in rob med kvadratoma prepogni za 90°.'
     },
     scene: NETS.twoSquares,
-    keeps: net => net.connections.length > 0,
+    keeps: net => hasTwoSquares(net) && count(net) === 2,
     isDone: ({ net, show3D }) => show3D && isFolded(net, 90)
   },
   {
@@ -201,8 +206,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'link',
     title: { en: 'Glue', sl: 'Zlepi' },
     tool: {
-      en: '{linkTool} glues two nets along a common edge.',
-      sl: '{linkTool} zlepi dve mreži prek skupnega roba.'
+      en: '{linkTool} glues two nets along a common edge. The button beside the angle at the bottom copies its exact value for other hinges.',
+      sl: '{linkTool} zlepi dve mreži prek skupnega roba. Gumb ob kotu spodaj kopira njegovo točno vrednost za druge pregibe.'
     },
     task: {
       en: 'Build a dodecahedron.',
@@ -269,28 +274,25 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'magnet',
     title: { en: 'Magnet', sl: 'Magnet' },
     tool: {
-      en: '{magnetTool} finds the angles from two edges that have to meet. {Enter} confirms.',
-      sl: '{magnetTool} najde kote iz dveh robov, ki se morata stakniti. {Enter} potrdi.'
+      en: '{magnetTool} finds the angles of the hinges at which the two selected edges are glued together in 3D. {Enter} confirms.',
+      sl: '{magnetTool} najde kote pregibov, pri katerih sta izbrana robova v 3D zlepljena. {Enter} potrdi.'
     },
     task: {
-      en: 'Close the gap between the pentagon and the square.',
-      sl: 'Zapri režo med petkotnikom in kvadratom.'
+      en: 'Fold this shape.',
+      sl: 'Zapogni to obliko.'
     },
     scene: NETS.corner,
     show3D: true,
+    shows: ['corner'],
     isDone: ({ net }) => areTogether(net, ['corner-1', 4], ['corner-2', 2]),
     button: 'Regular Magnet'
   },
   {
     id: 'truncatedTetrahedron',
     title: { en: 'Truncated tetrahedron', sl: 'Prisekani tetraeder' },
-    tool: {
-      en: 'The button beside the angle at the bottom copies its exact value for other hinges.',
-      sl: 'Gumb ob kotu spodaj kopira njegovo točno vrednost za druge pregibe.'
-    },
     task: {
-      en: 'Build a truncated tetrahedron. You have everything you need for it.',
-      sl: 'Sestavi prisekani tetraeder. Vse, kar potrebuješ zanj, že znaš.'
+      en: 'Build a truncated tetrahedron.',
+      sl: 'Sestavi prisekani tetraeder.'
     },
     scene: () => EMPTY,
     show3D: true,
@@ -300,8 +302,12 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'icosahedron',
     title: { en: 'Icosahedron', sl: 'Ikozaeder' },
     task: {
-      en: 'Build an icosahedron. A pentagon helps you to the angle, although it has none.',
-      sl: 'Sestavi ikozaeder. Do kota ti pomaga petkotnik, čeprav ga telo nima.'
+      en: 'Build an icosahedron. You have everything you need for it.',
+      sl: 'Sestavi ikozaeder. Vse, kar potrebuješ zanj, že znaš.'
+    },
+    hint: {
+      en: 'Use a pentagon to help you.',
+      sl: 'Pomagaj si s petkotnikom.'
     },
     scene: () => EMPTY,
     show3D: true,
@@ -310,9 +316,17 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'armedTetrahedron',
     title: { en: 'Tetrahedron with arms', sl: 'Tetraeder s kraki' },
+    tool: {
+      en: 'The field for the angle takes expressions, such as 45 + ArcTan[1/2]/Degree. The calculator beside it also opens them in Mathematica.',
+      sl: 'V polje za kot lahko tipkaš izraze, na primer 45 + ArcTan[1/2]/Degree. S kalkulatorjem ob njem jih lahko natipkaš tudi v Mathematici.'
+    },
     task: {
-      en: 'Build this body from 12 squares and 4 triangles.',
-      sl: 'Sestavi to telo iz 12 kvadratov in 4 trikotnikov.'
+      en: 'Build this body. You have everything you need for it.',
+      sl: 'Sestavi to telo. Vse, kar potrebuješ zanj, že znaš.'
+    },
+    hint: {
+      en: 'Use a tetrahedron to help you.',
+      sl: 'Pomagaj si s tetraedrom.'
     },
     scene: () => EMPTY,
     show3D: true,
@@ -326,31 +340,32 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       sl: '{magnetVertexTool} vzame dva pregiba, nato dve oglišči, ki se morata stakniti.'
     },
     task: {
-      en: 'Fold both nets until the two polygons on the square touch.',
-      sl: 'Obe mreži prepogni tako, da se lika na kvadratu dotakneta.'
+      en: 'Fold these two shapes.',
+      sl: 'Zapogni ti dve obliki.'
     },
     scene: NETS.pairs,
     show3D: true,
+    shows: ['pentagonAndHeptagon', 'twoHexagons'],
     isDone: ({ net }) => haveMet(net, 'upper-1', 'upper-2') && haveMet(net, 'lower-1', 'lower-2'),
     button: 'Open Magnet Modes'
   },
   {
-    id: 'boxes',
-    title: { en: 'Three boxes', sl: 'Tri škatle' },
+    id: 'armsWithMagnet',
+    title: { en: 'Arms, the short way', sl: 'Kraki po bližnjici' },
     task: {
-      en: 'Build this body. A shaft runs through its middle. Try {magnetTool} first: the last gap shows what {magnetVertexTool} is for.',
-      sl: 'Sestavi to telo. Po sredini ima jašek. Najprej poskusi z {magnetTool}: zadnja reža ti pokaže, čemu služi {magnetVertexTool}.'
+      en: 'Now fold this body directly with {magnetVertexTool}, and see how much easier it is than before.',
+      sl: 'Zdaj to telo zapogni neposredno s {magnetVertexTool}, da vidiš, koliko lažje je kot prej.'
     },
-    scene: () => EMPTY,
+    scene: NETS.armedTetrahedron,
     show3D: true,
-    goal: 'boxes'
+    goal: 'armedTetrahedron'
   },
   {
     id: 'edges',
     title: { en: 'Does it really fit?', sl: 'Se res izide?' },
     tool: {
-      en: '{magnetEdgeTool} checks whether whole edges meet: two hinges, {Enter}, two edges.',
-      sl: '{magnetEdgeTool} preveri, ali se robova res ujemata: dva pregiba, {Enter}, dva robova.'
+      en: '{magnetEdgeTool} is the same as {magnetVertexTool}, but instead of corners you pick the edges to glue. This is useful to check whether two edges really fit together.',
+      sl: '{magnetEdgeTool} je enak kot {magnetVertexTool}, le da namesto oglišč izbereš robova, ki ju zlepi. Z njim lahko preveriš, ali se robova res ujemata.'
     },
     task: {
       en: 'In both bodies the decagons seem to meet along an edge, but one of them only comes close. Close the real one.',
@@ -365,8 +380,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'star',
     title: { en: 'Three solutions', sl: 'Tri rešitve' },
     tool: {
-      en: '{magnetEqualTool} finds one angle for many hinges. {click} on a hinge marks all of its kind, {Enter} twice ends the marking. Then pick two corners that have to meet. {←} and {→} show the other solutions.',
-      sl: '{magnetEqualTool} najde skupni kot za več pregibov. {klik} na pregib označi vse enake, dvakratni {Enter} konča označevanje. Nato izbereš dve oglišči, ki se morata stakniti. {←} in {→} pokažeta druge rešitve.'
+      en: '{magnetEqualTool} finds one angle for many hinges. {click} marks a hinge, {Ctrl} + {click} all of its kind, {Enter} twice ends the marking. Then pick two corners that have to meet. {←} and {→} show the other solutions.',
+      sl: '{magnetEqualTool} najde skupni kot za več pregibov. {klik} označi pregib, {Ctrl} + {klik} vse enake, dvakratni {Enter} konča označevanje. Nato izbereš dve oglišči, ki se morata stakniti. {←} in {→} pokažeta druge rešitve.'
     },
     task: {
       en: 'Seven triangles with equal angles close in three different shapes. Find the star.',
@@ -414,6 +429,22 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     scene: NETS.snubCube,
     show3D: true,
     goal: 'snubCube'
+  },
+  {
+    id: 'stone',
+    title: { en: 'Irregular stone', sl: 'Nepravilen kamen' },
+    tool: {
+      en: '{magnetAutoTool} folds a whole net into a closed polyhedron by itself. {click} on the net is enough.',
+      sl: '{magnetAutoTool} celo mrežo sam zapogne v zaprt polieder. Dovolj je {klik} na mrežo.'
+    },
+    task: {
+      en: 'Fold this stone. Every one of its angles is different.',
+      sl: 'Zapogni ta kamen. Vsak njegov kot je drugačen.'
+    },
+    scene: NETS.stone,
+    show3D: true,
+    goal: 'stone',
+    button: 'Open Magnet Modes'
   },
 
   // ---- Other polygons and several nets ----

@@ -6,7 +6,7 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 - Build nets from regular polygons, custom irregular polygons, supported triangle inputs, and Catalan solid face presets.
 - Edit in both 2D and 3D, with linked selection and tool parity across views.
-- Use rotate, link, reflect, lasso, bucket, and four magnet modes for folding and gluing constraints.
+- Use rotate, link, reflect, lasso, bucket, and five magnet modes for folding and gluing constraints.
 - Link separate nets into one body: they stay apart in 2D and in print, and fold together in 3D.
 - Import meshes, check and repair them, and unfold them into as few nets as can be found, or into more nets that get larger on the page. No net found by the search overlaps or, unless a switch allows it, touches itself, so each can be cut out.
 - Preview advanced magnet constructions with circle/intersection guides in 3D.
@@ -16,9 +16,9 @@ PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing
 
 ## Tutorial
 
-At the first start PolyLab offers a tutorial of 20 to 40 minutes: 32 short puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
+At the first start PolyLab offers a tutorial of 20 to 40 minutes: 33 short steps, most of them puzzles, each checked by the program. A step says only what a tool does and shows a body that the tools before it cannot make, or not easily. Some steps have a hint behind a button. `Later` offers it again at the next start and continues where it was left; it can also be hidden for good and started from Settings. Nets that were open come back when it is closed.
 
-The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`, the body of the icon in `utils/tutorialIcon.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
+The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.ts`, the solids in `utils/tutorialSolids.ts`, the body of the icon in `utils/tutorialIcon.ts`, the irregular stone in `utils/tutorialStone.ts` and the two bodies with tiny squares in `utils/tutorialChain.ts`. The tutorial is loaded only when it is shown.
 
 ## Views And Editing
 
@@ -50,6 +50,8 @@ The steps, with their texts, start nets and checks, are in `utils/tutorialSteps.
 - `Ctrl+M`: magnet by two hinges and two target edges.
 - With either of them, press `Enter` after the first hinge to turn only that one. All other folds stay as they are.
 - `Ctrl+Shift+M`: magnet for hinges with equal angles, see below.
+- `Shift+Alt+M`: automatic magnet for a whole net, see below.
+- `Ctrl` + double click on a hinge: select all hinges of the same kind, to type one angle for them.
 - All magnets show the edges or vertices that can be picked next in white.
 - Double left click by default: reverse the last magnet fold.
 
@@ -68,7 +70,7 @@ Files can also be dropped anywhere on the window.
 
 ## Nets That Touch Themselves
 
-When gluing makes a net touch itself along more edges, PolyLab asks which of them are cut. A click changes an edge between a cut (dashed) and a hinge (blue), `Enter` confirms and `Esc` cancels. Cuts stay dashed in 2D and in print.
+When gluing makes a net touch itself along more edges, PolyLab asks which of them are cut. These edges are yellow. A click cuts one (dashed) or joins it again, and it is fine to cut none; at least one always stays joined. `Enter` confirms and `Esc` cancels. Cuts are dashed in 2D and in print.
 
 If nothing is cut, the hinges form a ring around a point and can only fold together. Edges that are apart in 3D cannot both be hinges.
 
@@ -80,11 +82,17 @@ Faces may pass through each other, as in star polyhedra.
 
 Cuts are found in `utils/cuts.ts`. Rings are folded in `utils/ringFold.ts` and by magnets in `utils/ringMagnet.ts`, both with the solver in `utils/foldSystem.ts`; the parameters are at the top of each file. How folding rings works is derived step by step, in Slovenian, in `Poročilo/Prepogibanje sklenjenih mrež.pdf`.
 
+## Automatic Magnet
+
+Click a net, or select it first, and it folds into a closed polyhedron that does not run through itself. `←` and `→` fold it to the other side, and show other shapes if the net closes in more than one way. `Esc` stops a search.
+
+It looks for ways to glue the open edges in pairs, and then for the angles. Convex polyhedra come first and are found in well under a second up to about 60 faces. Others are found when they are small; the search ends after 50 seconds at most and may miss a shape that exists. The method is in `utils/autoFold.ts`, with its parameters at the top.
+
 ## Magnet for Equal Hinge Angles
 
 It finds the angles of many hinges at once, without helper faces: the hinges of a group all turn by the same unknown angle.
 
-1. Click the hinges that share an angle. A click marks every hinge between the same two kinds of faces, `Ctrl` + click only one; a setting swaps them. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
+1. Click the hinges that share an angle. `Ctrl` + click marks every hinge between the same two kinds of faces; a setting swaps the two. `Ctrl+Z` and `Ctrl+Y` take marks back and repeat them. `Enter` closes the group, and the next clicks go to a new one. A click on a marked hinge takes it out.
 2. Press `Enter` once more when there are no more groups.
 3. Click two vertices that have to meet, or two edges; the small menu switches between them. As soon as they determine all the angles, the net folds, without `Enter`. `←` and `→` switch to the other possible shapes; one undo takes the whole fold back.
 4. If an angle is still free, nothing folds yet and the message says so. Pick another pair; there can be any number of them.
@@ -126,7 +134,7 @@ The print dialog supports:
 
 - A4, A3, and Letter paper sizes.
 - Centimeter or inch output scaling.
-- Margin and line-thickness control.
+- Line thickness, and margins for all edges of the paper together or for each one.
 - Fit and Optimize actions for scaling and turning everything to the page.
 - Arrange Nets, which moves and turns the printed nets so that they get as large as possible on the chosen paper.
 - Optional glue tabs, including a shared-3D tab strategy. An edge shared by two linked nets gets a tab on one of them.

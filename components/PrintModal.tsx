@@ -4,7 +4,7 @@ import { X, Printer, FileDown, LayoutGrid, Maximize, RotateCw } from 'lucide-rea
 import { PolyNet, Point2D, PlacedFace } from '../types';
 import { applyTransform2D, build3DCoincidenceGraph, createTransform2D, faceEdgeRefKey, generateGlueTab, getAllComponents, getConnectionForFaceEdge, getEdgeWorldPoints, getPlanarComponent, isPointInPolygon } from '../utils/math';
 import type { PackPiece, PackResult } from '../utils/packing';
-import { findCuts, getUnhingedEdges } from '../utils/cuts';
+import { getNetCuts, getOutlinePath } from '../utils/cuts';
 import { startPacking } from '../utils/unfoldSearch';
 import { createPrintPage } from '../utils/printPage';
 import { t } from '../utils/i18n';
@@ -25,6 +25,8 @@ const PAPER_SIZES = {
     'Letter': { width: 215.9, height: 279.4 }
 };
 
+const MAX_MARGIN = 50; // mm
+const MARGINS = [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']] as const;
 const CUT_DASH = 1.5; // mm
 const PIECE_GAP = 1; // mm between arranged nets, measured from their glue tabs
 
@@ -250,12 +252,13 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
   const [unit, setUnit] = useState<'cm' | 'in'>('cm');
   const [edgeLength, setEdgeLength] = useState(3.0); // default 3 cm
   const [edgeLengthInput, setEdgeLengthInput] = useState('3');
-  const [style, setStyle] = useState<'color' | 'outline'>('outline');
+  const [style, setStyle] = useState<'color' | 'outline'>('color');
   const [showTabs, setShowTabs] = useState(true);
   const [tabStrategy, setTabStrategy] = useState<'all' | 'shared3d'>('shared3d');
   const [tabHeightCm, setTabHeightCm] = useState(0.4);
   const [tabAngle, setTabAngle] = useState(40);
-  const [margin, setMargin] = useState(10); // mm
+  const [margins, setMargins] = useState({ top: 10, bottom: 10, left: 10, right: 10 }); // mm
+  const [showsAllMargins, setShowsAllMargins] = useState(false);
   const [lineWidth, setLineWidth] = useState(0.2); // mm - Thicker default
   const [rotationOffset, setRotationOffset] = useState(0); // degrees
   const [isArranged, setIsArranged] = useState(false);
@@ -270,6 +273,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
 
   const paper = PAPER_SIZES[paperSize];
+  const area = useMemo(() => ({ width: paper.width - margins.left - margins.right, height: paper.height - margins.top - margins.bottom }), [paper, margins]);
+  const marginSizes = Object.values(margins);
+  const range = [...new Set([Math.min(...marginSizes), Math.max(...marginSizes)])].join('–');
 
   // Auto-fit preview to container
   useEffect(() => {
@@ -355,12 +361,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
 
   // Where a net touches itself, dashes tell a cut from the full line of a hinge.
   const cuts = useMemo(() => {
-      const indexOf = new Map(facesToPrint.map((face, index) => [face.id, index]));
-      return findCuts(getUnhingedEdges(net, facesToPrint.map(face => face.id)).map(({ faceId, edgeIndex }) => {
-          const polygon = indexOf.get(faceId)!;
-          const { points } = geometry.faces[polygon];
-          return { polygon, ends: [points[edgeIndex], points[(edgeIndex + 1) % points.length]] };
-      }));
+      const pointsOf = new Map(facesToPrint.map((face, index) => [face.id, geometry.faces[index].points]));
+      return getNetCuts(net, facesToPrint.map(face => face.id), ({ faceId, edgeIndex }) => {
+          const points = pointsOf.get(faceId)!;
+          return [points[edgeIndex], points[(edgeIndex + 1) % points.length]];
+      });
   }, [geometry, facesToPrint, net]);
 
   // The nets are packed again whenever the paper or the tabs change while they are arranged.
@@ -372,8 +377,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
       const tabs = showTabs ? chooseTabs(net, facesToPrint, tabStrategy, tabHeightFor(edgeLength), tabAngle) : [];
       const pieces = createPieces(net, facesToPrint, pieceOf, tabs);
       const page = {
-          width: paper.width - 2 * margin,
-          height: paper.height - 2 * margin,
+          width: area.width,
+          height: area.height,
           gap: PIECE_GAP + lineWidth,
           tabHeight: tabHeightCm * 10,
           tabAngle
@@ -391,7 +396,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
           stop();
           setIsPacking(false);
       };
-  }, [isArranged, facesToPrint, net, pieceOf, paper, margin, showTabs, tabStrategy, tabHeightCm, tabAngle]);
+  }, [isArranged, facesToPrint, net, pieceOf, area, showTabs, tabStrategy, tabHeightCm, tabAngle]);
 
   // Size and centre of the rotated shape, for centering it on the page
   const rotatedMetrics = useMemo(() => getExtent(geometry, rotationOffset), [geometry, rotationOffset]);
@@ -405,7 +410,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
       let length = edgeLength;
       for (let round = 0; round < 12; round += 1) {
           const { w, h } = getExtent(createGeometry(length), degrees);
-          length = Math.min((paper.width - margin * 2) / w, (paper.height - margin * 2) / h) * 6;
+          length = Math.min(area.width / w, area.height / h) * 6;
       }
       return Math.floor(length * 1000) / 1000;
   };
@@ -423,17 +428,17 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
       let best = { angle: 0, scale: 0 };
       for (let angle = 0; angle < 180; angle += 1) {
           const { w, h } = getExtent(geometry, angle);
-          const scale = Math.min((paper.width - margin * 2) / w, (paper.height - margin * 2) / h);
+          const scale = Math.min(area.width / w, area.height / h);
           if (scale > best.scale) best = { angle, scale };
       }
       setRotationOffset(best.angle);
       setEdgeLength(fitEdgeLength(best.angle));
   };
 
-  // We apply rotation, then recenter (translate by -cx, -cy), then scale, then move to page center.
+  // We apply rotation, then recenter (translate by -cx, -cy), then scale, then move to the middle between the margins.
   // In SVG transform order (right-to-left application):
   // translate(pageCenter) scale(k) translate(-cx, -cy) rotate(angle)
-  const transformStr = `translate(${paper.width/2}, ${paper.height/2}) scale(${scaleK}) translate(${-rotatedMetrics.cx}, ${-rotatedMetrics.cy}) rotate(${rotationOffset})`;
+  const transformStr = `translate(${margins.left + area.width / 2}, ${margins.top + area.height / 2}) scale(${scaleK}) translate(${-rotatedMetrics.cx}, ${-rotatedMetrics.cy}) rotate(${rotationOffset})`;
   
   const strokeWidth = lineWidth / scaleK; 
 
@@ -546,13 +551,25 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                    
                    <div className="mb-3">
                       <div className="flex justify-between items-center mb-1">
-                         <span className="text-xs text-gray-500">{t('Margins ({n}mm)', { n: margin })}</span>
+                         <span className="text-xs text-gray-500">{t('Margins ({n}mm)', { n: range })}</span>
+                         <button onClick={() => setShowsAllMargins(previous => !previous)} aria-expanded={showsAllMargins} className="text-xs text-blue-600 hover:underline">{t('Each Edge')}</button>
                       </div>
                       <input 
-                         type="range" min="0" max="50" step="1" 
-                         value={margin} onChange={e => setMargin(parseFloat(e.target.value))} 
+                         type="range" min="0" max={MAX_MARGIN} step="1"
+                         value={Math.max(...Object.values(margins))} onChange={e => { const n = parseFloat(e.target.value); setMargins({ top: n, bottom: n, left: n, right: n }); }}
                          className="w-full accent-blue-600"
                       />
+                      {showsAllMargins && MARGINS.map(([side, label]) => (
+                         <label key={side} className="mt-1 flex items-center gap-2 text-xs text-gray-500">
+                            <span className="w-14 shrink-0">{t(label)}</span>
+                            <input
+                               type="range" min="0" max={MAX_MARGIN} step="1"
+                               value={margins[side]} onChange={e => { const n = parseFloat(e.target.value); setMargins(previous => ({ ...previous, [side]: n })); }}
+                               className="min-w-0 flex-1 accent-blue-600"
+                            />
+                            <span className="w-12 shrink-0 whitespace-nowrap text-right tabular-nums">{margins[side]} mm</span>
+                         </label>
+                      ))}
                    </div>
 
                    <div className="mb-3">
@@ -714,9 +731,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                        {/* Margin Indicator */}
                        <rect 
                            id="print-margin-rect"
-                           x={margin} y={margin} 
-                           width={Math.max(0, paper.width - margin*2)} 
-                           height={Math.max(0, paper.height - margin*2)} 
+                           x={margins.left} y={margins.top}
+                           width={area.width}
+                           height={area.height}
                            fill="none" stroke="#ef4444" strokeWidth="0.5" strokeDasharray="4 2" opacity="0.5"
                        />
 
@@ -733,21 +750,23 @@ export const PrintModal: React.FC<PrintModalProps> = ({ net, selectedFaceIds, ui
                           ))}
                           
                           {/* Faces */}
-                          {geometry.faces.map((face, i) => (
-                              <polygon 
-                                 key={`face-${i}`}
-                                 points={face.points.map(p => `${p.x},${p.y}`).join(' ')} 
-                                 fill={style === 'color' ? face.color : 'white'}
-                                 stroke="black"
-                                 strokeWidth={strokeWidth}
-                              />
-                          ))}
+                          {geometry.faces.map((face, i) => {
+                              const parts = cuts.parts.get(facesToPrint[i].id);
+                              return (
+                                  <React.Fragment key={`face-${i}`}>
+                                      <polygon
+                                         points={face.points.map(p => `${p.x},${p.y}`).join(' ')}
+                                         fill={style === 'color' ? face.color : 'white'}
+                                         stroke={parts ? 'none' : 'black'}
+                                         strokeWidth={strokeWidth}
+                                      />
+                                      {parts && <path d={getOutlinePath(face.points, parts)} fill="none" stroke="black" strokeWidth={strokeWidth} />}
+                                  </React.Fragment>
+                              );
+                          })}
 
-                          {cuts.map(([p, q], i) => (
-                              <React.Fragment key={`cut-${i}`}>
-                                  <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="white" strokeWidth={2 * strokeWidth} />
-                                  <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="black" strokeWidth={strokeWidth} strokeDasharray={`${CUT_DASH / scaleK} ${CUT_DASH / scaleK}`} />
-                              </React.Fragment>
+                          {cuts.lines.map(([p, q], i) => (
+                              <line key={`cut-${i}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="black" strokeWidth={strokeWidth} strokeDasharray={`${CUT_DASH / scaleK} ${CUT_DASH / scaleK}`} />
                           ))}
                        </g>
                     </svg>

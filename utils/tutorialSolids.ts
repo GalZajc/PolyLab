@@ -1,5 +1,6 @@
 // The solids of the tutorial: their shape for the pictures, the nets the steps start with, and the check of what the user folded.
 import { createIcon, createIconSpikes, getIconTriangles } from './tutorialIcon';
+import { createStone } from './tutorialStone';
 import { FaceDefinition, PlacedFace, Point3D, PolyNet, ShapeType } from '../types';
 import {
   applyMatrix4, compute3DLayout, createTrapezoidFaceDefinition, createTriangleFaceDefinition, cross3, distance3, dot3, getAlignTransform, getAllComponents,
@@ -41,12 +42,15 @@ const VERTICES = {
 /** These are not convex or have no simple coordinates, so they come from their folded nets. */
 const FOLDED = {
   armedTetrahedron: () => createArmedTetrahedron(),
-  boxes: () => createBoxes(),
+  corner: () => createCorner(true),
+  pentagonAndHeptagon: () => createPair('pair', 'pentagon', 'ngon-7', 0, true),
+  twoHexagons: () => createPair('pair', 'hexagon', 'hexagon', 0, true),
   armedDodecahedron: () => createArmedDodecahedron(true),
   starPyramid: () => createStar(Math.PI * 3 / STAR.points),
   spikedTetrahedron: () => createSpikedTetrahedron(true),
   greatDodecahedron: () => createGreatDodecahedron(180 - FOLD.dodecahedron),
   snubCube: () => createSnubCube(true),
+  stone: () => createStone(true),
   icon: () => createIcon()
 } satisfies Record<string, () => PolyNet>;
 
@@ -61,7 +65,7 @@ export interface Solid {
 const average = (points: Point3D[]) => scale3(points.reduce((sum, p) => point(sum.x + p.x, sum.y + p.y, sum.z + p.z), point(0, 0, 0)), 1 / points.length);
 
 /** The faces of a convex solid are the planes that have all vertices on one side. */
-function createSolid(corners: Point3D[]): Solid {
+export function createSolid(corners: Point3D[]): Solid {
   const middle = average(corners);
   const vertices = corners.map(p => sub3(p, middle));
   const faces = new Map<string, number[]>();
@@ -114,7 +118,7 @@ export const getSolid = (name: SolidName): Solid => {
   else {
     const net = FOLDED[name as keyof typeof FOLDED]();
     solid = createSolidFromNet(net);
-    if (name === 'icon') solid.colors = compute3DLayout(net).items.map(({ face }) => face.def.color);
+    if (name === 'icon' || name === 'stone') solid.colors = compute3DLayout(net).items.map(({ face }) => face.def.color);
   }
   solids.set(name, solid);
   return solid;
@@ -313,8 +317,7 @@ export function foldArmedDodecahedron(net: PolyNet): PolyNet | null {
 }
 
 /** A triangular prism with a lid on every face of a tetrahedron. The lid in the middle has one more arm on each side. */
-const createArmedTetrahedron = () => {
-  const between = betweenArms(FOLD.tetrahedron);
+const createArmedTetrahedron = (between = betweenArms(FOLD.tetrahedron)) => {
   return createNet('arms', [
     ['triangle'], ...[0, 1, 2].map((edge): Piece => ['square', 0, edge, 90]),
     ...[1, 2, 3].flatMap((square, k): Piece[] => {
@@ -324,20 +327,40 @@ const createArmedTetrahedron = () => {
   ]);
 };
 
-/** Three boxes around a triangular shaft, each without the wall to it. At the last gap no two edges share a corner. */
-const createBoxes = () => createNet('boxes', [
-  ['square'], ...[0, 1, 2, 3].map((edge): Piece => ['square', 0, edge, 90]),
-  ...[3, 8].flatMap((wall): Piece[] => [['square', wall, 2, -60], ['square', wall + 2, 2, 90], ...[1, 2, 3].map((edge): Piece => ['square', wall + 3, edge, 90])])
-]);
+const toRadians = (degrees: number) => degrees * Math.PI / 180;
+/** The angle opposite to side c of a triangle. */
+const angleOpposite = (c: number, a: number, b: number) => toDegrees(Math.acos((a * a + b * b - c * c) / (2 * a * b)));
 
-/** A square with two polygons on opposite edges. */
-const createPair = (name: string, first: ShapeType, second: ShapeType, y: number) => createNet(name, [['square'], [first, 0, 0], [second, 0, 2]], 0, y);
+/** Three different polygons that meet in a corner. */
+const createCorner = (folded: boolean) => {
+  /** Between two faces of a corner, from the corner angles of the three faces. */
+  const fold = (opposite: number, a: number, b: number) => {
+    const [o, p, q] = [opposite, a, b].map(toRadians);
+    return folded ? 180 - toDegrees(Math.acos((Math.cos(o) - Math.cos(p) * Math.cos(q)) / (Math.sin(p) * Math.sin(q)))) : 0;
+  };
+  return createNet('corner', [['hexagon'], ['pentagon', 0, 0, fold(90, 120, 108)], ['square', 0, 1, fold(108, 120, 90)]]);
+};
 
-/** Parent, its edge, and the own edge of every pentagon after the first. Twelve crossing pentagons, five around every vertex. */
-const GREAT_DODECAHEDRON = [[0, 0, 0], [1, 1, 0], [1, 4, 4], [2, 4, 0], [4, 3, 0], [5, 1, 1], [5, 2, 3], [7, 2, 3], [8, 1, 1], [9, 2, 3], [9, 3, 2]];
-const createGreatDodecahedron = (angle: number) => (
-  createNet('great', [['pentagon'], ...GREAT_DODECAHEDRON.map(([parent, edge, ownEdge]): Piece => ['pentagon', parent, edge, angle, ownEdge])])
-);
+/** A square with two polygons on opposite edges, flat or folded until their highest points meet. */
+const createPair = (name: string, first: ShapeType, second: ShapeType, y: number, folded = false) => {
+  const [a, b] = [first, second].map(shape => {
+    const { vertices: [start, end, ...others] } = getShapeDefinition(shape);
+    return Math.max(...others.map(p => Math.abs((end.x - start.x) * (p.y - start.y) - (end.y - start.y) * (p.x - start.x)))) / EDGE;
+  });
+  const [angleA, angleB] = folded ? [180 - angleOpposite(b, a, EDGE), 180 - angleOpposite(a, b, EDGE)] : [0, 0];
+  return createNet(name, [['square'], [first, 0, 1, angleA], [second, 0, 3, angleB]], 0, y);
+};
+
+/**
+ * Twelve crossing pentagons, five around every vertex: two equal halves of six. The parent of every pentagon after the first, and its edge.
+ * The same net also closes as an ordinary dodecahedron.
+ */
+const GREAT_HALF = [[0, 2], [1, 1], [1, 3], [1, 4], [2, 4]];
+const createGreatDodecahedron = (angle: number) => {
+  const half = (first: number) => GREAT_HALF.map(([parent, edge]): Piece => ['pentagon', first + parent, edge, angle]);
+  return createNet('great', [['pentagon'], ...half(0), ['pentagon', 0, 0, angle], ...half(6)]);
+};
+
 
 /** A prism whose lids are turned against each other: a row of triangles with a heptagon on both sides. */
 const createAntiprism = () => createNet('antiprism', [
@@ -403,8 +426,12 @@ const createSnubCube = (folded: boolean) => {
   ]);
 };
 
-/** A small polygon with decagons on two of its edges, almost folded until they touch. */
-const decagons = (name: string, base: ShapeType, edge: number, angle: number, x: number) => createNet(name, [[base], ['ngon-10', 0, 0, angle - ALMOST], ['ngon-10', 0, edge, angle - ALMOST]], x);
+/** A small polygon with decagons on two of its edges, beside each other and almost folded until they touch. */
+const decagons = (name: string, base: ShapeType, edge: number, angle: number, y: number) => {
+  const pieces: Piece[] = [[base], ['ngon-10', 0, 0, angle - ALMOST], ['ngon-10', 0, edge, angle - ALMOST]];
+  const [, first, second] = Object.values(createNet(name, pieces).faces).map(face => face.transform);
+  return createNet(name, pieces, 0, y, -Math.atan2(second.y - first.y, second.x - first.x));
+};
 
 export const NETS = {
   twoSquares: () => createNet('two', [['square'], ['square', 0, 1]]),
@@ -415,16 +442,19 @@ export const NETS = {
     createNet('left', [['square'], ['square', 0, 0], ['square', 1, 2], ['triangle', 2, 1]], -150, 0, 0.4),
     createNet('right', [['square'], ['square', 0, 0], ['square', 1, 2], ['triangle', 2, 3]], 150, 0, Math.PI / 2)
   ),
-  corner: () => createNet('corner', [['hexagon'], ['pentagon', 0, 0], ['square', 0, 1]]),
-  pairs: () => joinNets(createPair('upper', 'pentagon', 'ngon-7', -140), createPair('lower', 'hexagon', 'hexagon', 140)),
+  corner: () => createCorner(false),
+  /** Only the hinges between the arms are still flat. */
+  armedTetrahedron: () => createArmedTetrahedron(0),
+  pairs: () => joinNets(createPair('upper', 'pentagon', 'ngon-7', -90), createPair('lower', 'hexagon', 'hexagon', 90)),
   /** With the pentagon the decagons share an edge when they meet, with the heptagon they miss it by a sixtieth of its length. */
-  decagons: () => joinNets(decagons('seven', 'ngon-7', 3, 107.4, -290), decagons('five', 'pentagon', 2, 96.1, 290)),
+  decagons: () => joinNets(decagons('seven', 'ngon-7', 3, 107.4, -130), decagons('five', 'pentagon', 2, 96.1, 130)),
   star: () => createStar(null),
   spikedTetrahedron: () => createSpikedTetrahedron(false),
   greatDodecahedron: () => createGreatDodecahedron(0),
   antiprism: () => createAntiprism(),
   snubCube: () => createSnubCube(false),
-  iconTriangles: () => joinNets(...getIconTriangles().map((triangle, k) => createNet(`triangle${k}`, [[triangle]], 120 * (k - 1)))),
+  stone: () => createStone(false),
+  iconTriangles: () => joinNets(...getIconTriangles().map((triangle, k) => createNet(`triangle${k}`, [[triangle]], 0, 90 * (k - 1)))),
   icon: () => createIcon()
 };
 

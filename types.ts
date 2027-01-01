@@ -101,7 +101,7 @@ export type MeasureKind = 'distance' | 'edgeAngle' | 'vertexAngle' | 'faceAngle'
 /** The same place in 3D often lies at several places of the flat net. A pick made in 3D then has options until the right one is clicked in 2D. */
 export type MeasurePick = (MagnetVertex | MagnetEdge | { faceId: string }) & { isFrom3D?: boolean; options?: MeasurePick[]; color?: string };
 
-export type MagnetMode = 'regular' | 'vertex' | 'edge' | 'equal';
+export type MagnetMode = 'regular' | 'vertex' | 'edge' | 'equal' | 'auto';
 
 /** Two edges or two vertices that a magnet brings together. */
 export type MagnetPair = [MagnetEdge, MagnetEdge] | [MagnetVertex, MagnetVertex];

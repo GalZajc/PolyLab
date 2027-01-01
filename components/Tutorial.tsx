@@ -44,6 +44,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
   const [stored] = useState(loadTutorialState);
   const [stepIndex, setStepIndex] = useState<number | null>(null); // null = the question at the start
   const [isDone, setIsDone] = useState(false);
+  const [showsHint, setShowsHint] = useState(false);
   const [hides, setHides] = useState(false);
   const [mark, setMark] = useState<DOMRect | null>(null);
   const windowRef = useRef<HTMLDivElement>(null);
@@ -66,6 +67,7 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
     onScene(keeps ? null : net, next.show3D, next.only3D);
     progressRef.current = { start: net, fewestFaces: Infinity, pressed: new Set(), openSection: null };
     setIsDone(false);
+    setShowsHint(false);
     setMark(null);
     setFlashes(index === 0 && stepIndex === null);
     setStepIndex(index);
@@ -246,16 +248,31 @@ const Tutorial: React.FC<TutorialProps> = ({ state, uiTheme, language, onLanguag
               <p className="font-medium leading-relaxed text-gray-800">{renderText(step.task)}</p>
             </>
           )}
+          {step.shows && (
+            <div className="mt-2 flex items-center justify-around">
+              {step.shows.map(solid => <SolidPicture key={solid} solid={solid} size={PICTURE_SIZE} title={t('Drag to turn it')} />)}
+            </div>
+          )}
           {step.goal && (
             <div className="mt-2 text-center text-[11px] text-gray-500">
               <div className="mb-1 flex items-center justify-around">
                 <SolidPicture solid={step.goal} size={PICTURE_SIZE} title={t('Drag to turn it')} />
                 {netPicture && <NetPicture net={netPicture} size={PICTURE_SIZE} />}
               </div>
-              {describeFaces(getSolid(step.goal), step.goal)}
+              {step.goal !== 'stone' && describeFaces(getSolid(step.goal), step.goal)}
             </div>
           )}
         </div>
+        {step.hint && (
+          <div className="border-t border-gray-200 px-3 py-2">
+            {showsHint ? (
+              <>
+                <h3 className={heading}>{t('Hint')}</h3>
+                <p className="leading-relaxed">{renderText(step.hint)}</p>
+              </>
+            ) : <button type="button" onClick={() => setShowsHint(true)} className={plainButton}>{t('Show hint')}</button>}
+          </div>
+        )}
         <div className="flex items-center gap-2 border-t border-gray-200 px-3 py-2">
           {isDone && !isLast && <span role="status" className="flex items-center gap-1 text-sm font-semibold text-emerald-500"><Check size={16} />{t('Correct')}</span>}
           <span className="flex-1" />

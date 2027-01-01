@@ -37,6 +37,10 @@ interface Viewer3DProps {
   selectedConnIds: Set<string>;
   selectedFaceIds: Set<string>;
   onSelectConnection: (id: string | null, multi: boolean) => void;
+  /** Ctrl and a double click: all hinges of the same kind. */
+  onSelectHingesOfKind: (id: string) => void;
+  /** A click on an edge counts for its face. */
+  picksWholeNets: boolean;
   onSelectFace: (id: string, multi: boolean) => void;
   onClearSelection?: () => void;
   rootId?: string;
@@ -749,7 +753,7 @@ function getSurfaceCentroid(items: ReturnType<typeof compute3DLayout>['items']):
 }
 
 export const Viewer3D: React.FC<Viewer3DProps> = ({ 
-  net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectFace,
+  net, rootId, selectedConnIds, selectedFaceIds, onSelectConnection, onSelectHingesOfKind, picksWholeNets, onSelectFace,
   onClearSelection, measureKind, measurePicks, onMeasurePick,
   activeTool, selectedMagnetEdges, selectedMagnetVertices, picksMagnetVertices: picksForMagnet = false, magnetOptions, hingeEdges, blinkingEdges, linkSource, onPickLinkEdge, onCutHinge, onMagnetSelect, onMagnetSelectVertex, onEmptyShortcut, onRequestPivotFace, pivotRequest,
   magnetGuidePreview, selectedMagnetGuideIndex = 0, onSelectMagnetGuideIndex,
@@ -1188,10 +1192,10 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
     },
     hoverEdge: (edge: { faceId: string; edgeIndex: number } | null) => {
       if (edge && activeTool === 'scissors' && !getConnectionForFaceEdge(net, edge.faceId, edge.edgeIndex)) return;
-      if (!picksMagnetVertices && !(isMeasuring && measureKind === 'faceAngle')) setHoveredEdge?.(edge);
+      if (!picksMagnetVertices && !picksWholeNets && !(isMeasuring && measureKind === 'faceAngle')) setHoveredEdge?.(edge);
     },
     clickEdge: (faceId: string, edgeIndex: number, connId: string | undefined, event: any) => {
-      if (picksMagnetVertices || (isMeasuring && measureKind === 'faceAngle')) return; // the face behind the edge gets the click
+      if (picksMagnetVertices || picksWholeNets || (isMeasuring && measureKind === 'faceAngle')) return; // the face behind the edge gets the click
       event.stopPropagation();
       if (activeTool === 'magnet' && onMagnetSelect) {
         onMagnetSelect(faceId, edgeIndex, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
@@ -1202,7 +1206,8 @@ export const Viewer3D: React.FC<Viewer3DProps> = ({
       } else if (isMeasuring) {
         onMeasurePick({ faceId, edgeIndex });
       } else if (activeTool === 'select' && connId) {
-        onSelectConnection(connId, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
+        if (event.nativeEvent.detail === 2 && (event.nativeEvent.ctrlKey || event.nativeEvent.metaKey)) onSelectHingesOfKind(connId);
+        else onSelectConnection(connId, event.nativeEvent.ctrlKey || event.nativeEvent.shiftKey);
       }
     }
   };

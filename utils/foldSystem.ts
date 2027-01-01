@@ -223,8 +223,9 @@ export class FoldSystem {
       if (isRing) {
         const wx = (h - f) / 2, wy = (c - g) / 2, wz = (d - b) / 2;
         const sine = Math.hypot(wx, wy, wz);
-        const scale = sine > 1e-9 ? Math.atan2(sine, (a + e + i - 1) / 2) / sine : a + e + i > 0 ? 1 : 1e9; // half a turn is as far off as possible
-        gaps[row] = wx * scale; gaps[row + 1] = wy * scale; gaps[row + 2] = wz * scale;
+        const scale = sine > 1e-9 ? Math.atan2(sine, (a + e + i - 1) / 2) / sine : 1;
+        const isHalfTurn = sine <= 1e-9 && a + e + i < 0; // as far off as possible, around any axis
+        gaps[row] = isHalfTurn ? Math.PI : wx * scale; gaps[row + 1] = wy * scale; gaps[row + 2] = wz * scale;
       }
       for (let index = 0; index < points.length; index += 1) {
         const { from: { x, y, z }, to } = points[index];

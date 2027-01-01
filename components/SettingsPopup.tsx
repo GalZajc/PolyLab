@@ -19,7 +19,7 @@ type ThemeMode = 'light' | 'dark' | 'custom';
 const LANGUAGES = [['sl', 'Slovenščina'], ['en', 'English']] as const;
 const SWITCHES = [
   ['showMagnetGuides', 'Show Magnet Circles Preview And Require Enter'],
-  ['marksLikeHinges', 'Equal-Angle Magnet: A Click Marks All Hinges Of The Same Kind'],
+  ['clickMarksAllHinges', 'Equal-Angle Magnet: A Click Marks All Hinges Of The Same Kind'],
   ['backgroundClickExitsTool', 'Background Click Exits Active Tool'],
   ['hideRegularPolygonButtons', 'Hide Regular 3/4/5/6-Gon Buttons'],
   ['hide3DButton', 'Hide The Button For The 3D View'],
@@ -220,7 +220,7 @@ export const SettingsPopup: React.FC<SettingsPopupProps> = ({
               {FIXED_SHORTCUTS.map(([label, keys]) => (
                 <div key={label} className={`menu-subtle grid grid-cols-[1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 ${uiTheme === 'dark' ? 'border-[color:var(--ui-border)] bg-[var(--ui-subtle)]' : 'border-gray-200 bg-gray-50'}`}>
                   <span className="text-sm text-gray-700">{t(label)}</span>
-                  <span className="whitespace-nowrap px-3 py-1.5 text-xs font-medium text-gray-500">{keys === 'Ctrl + Click' ? t(keys) : keys}</span>
+                  <span className="whitespace-nowrap px-3 py-1.5 text-xs font-medium text-gray-500">{keys === 'Ctrl + Click' || keys === 'Ctrl + Double Click' ? t(keys) : keys}</span>
                 </div>
               ))}
             </div>

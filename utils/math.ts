@@ -2920,7 +2920,7 @@ export function getVertexMagnetGuidePreview(
       { center: pointA.circleCenter, axisDirection: pointA.axisDirection, radius: pointA.radius, currentPoint: pointA.currentPoint, isValid: candidates.length > 0 },
       { center: pointB.circleCenter, axisDirection: pointB.axisDirection, radius: pointB.radius, currentPoint: pointB.currentPoint, isValid: candidates.length > 0 }
     ],
-    candidates
+    candidates: putNearestFirst(candidates)
   };
 }
 
@@ -3007,7 +3007,7 @@ export function getEdgeMagnetGuidePreview(
       { center: pointB0.circleCenter, axisDirection: pointB0.axisDirection, radius: pointB0.radius, currentPoint: pointB0.currentPoint, isValid: candidates.length > 0 },
       { center: pointB1.circleCenter, axisDirection: pointB1.axisDirection, radius: pointB1.radius, currentPoint: pointB1.currentPoint, isValid: candidates.length > 0 }
     ],
-    candidates
+    candidates: putNearestFirst(candidates)
   };
 }
 
@@ -3083,6 +3083,14 @@ function haveSameResult(first: MagnetGuideCandidate3D, second: MagnetGuideCandid
     Math.abs(wrapAngleDeg(delta - (other.updates.find(update => update.connId === connId)?.delta || 0))) < MAGNET_FLAT_ANGLE_EPSILON
   ));
   return includes(first, second) && includes(second, first);
+}
+
+/** The shape that turns the hinges least comes first, so that what is folded already stays as it is if it can. */
+function putNearestFirst(candidates: MagnetGuideCandidate3D[]): MagnetGuideCandidate3D[] {
+  const getTurn = ({ updates }: MagnetGuideCandidate3D) => (
+    Math.round(1e4 * updates.reduce((sum, { delta }) => sum + Math.abs(delta - 360 * Math.round(delta / 360)), 0))
+  );
+  return [...candidates].sort((a, b) => getTurn(a) - getTurn(b));
 }
 
 function removeRepeatedCandidates(candidates: MagnetGuideCandidate3D[]): MagnetGuideCandidate3D[] {

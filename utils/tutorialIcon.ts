@@ -1,12 +1,12 @@
-// The body of the program icon: a truncated icosidodecahedron with a spike on every face.
+// The body of the program icon: a truncated icosidodecahedron with a spike on every face. Every spike is as high as its face is
+// far from the middle, so the body consists of double pyramids and all its triangles are congruent.
 import { FaceDefinition, Point3D, PolyNet } from '../types';
-import { createTriangleFaceDefinition, cross3, dot3, normalize3, scale3, sub3 } from './math';
+import { createTriangleFaceDefinition, cross3, dot3, length3, normalize3, scale3, sub3 } from './math';
 import { createNet, createSourceFromMesh } from './meshToNet';
 import { prepareMesh } from './meshPrepare';
 
 // ---- Parameters ----
 const EDGE = 60;     // length of an ordinary edge
-const REACH = 7.7;   // of the tips from the middle, in ordinary edges
 const SPIKES = [
   { sides: 10, color: '#22d3ee' },
   { sides: 6, color: '#ef4444' },
@@ -15,7 +15,7 @@ const SPIKES = [
 export const SPIKE_COUNT = 62;
 /** The hinges of its nets, one bit each, found with the search of unfoldSearch.ts. */
 const NET_COUNT = 5;
-const JOINED = 'b73d4af57239d57b54f4b71d5b5f1cf750cad56ef5975f55389d5d5f53f4b9ede7d6ebadef9d7dba1dabd5eeb739fdf3e5f3df57be7e777bb7edd75ee77d79d7bd9e7eb';
+const JOINED = 'bd55ac6755b571ce775cbdc74d755cb6755abd74f5566b3cdcb573cafd36dbcddfd72eb5d76db7f9fbbbd73eb767ddeaad2eb3dd8bbbb6d7e6beebeb7bdd7bddd7ebddb';
 
 const PHI = (1 + Math.sqrt(5)) / 2;
 const point = (x: number, y: number, z: number): Point3D => ({ x, y, z });
@@ -33,7 +33,7 @@ const AXES: Record<number, Point3D[]> = {
   4: [...spread([1 / 2, PHI / 2, PHI ** 2 / 2]), ...[1, -1].flatMap(s => [point(s * PHI, 0, 0), point(0, s * PHI, 0), point(0, 0, s * PHI)])]
 };
 
-function createIconSource() {
+export function createIconSource() {
   const points: number[][] = [];
   const polygons: number[][] = [];
   const colors: string[] = [];
@@ -49,7 +49,7 @@ function createIconSource() {
     const up = cross3(normal, right);
     const turn = (index: number) => Math.atan2(dot3(up, sub3(CORNERS[index], middle)), dot3(right, sub3(CORNERS[index], middle)));
     base.sort((a, b) => turn(a) - turn(b));
-    const tip = addPoint(scale3(normal, REACH));
+    const tip = addPoint(scale3(normal, 2 * highest));
     base.forEach((corner, k) => {
       polygons.push([corners[corner], corners[base[(k + 1) % sides]], tip]);
       colors.push(color);
@@ -88,10 +88,8 @@ export function createIcon(): PolyNet {
 
 /** The three triangles, with the sides and colors they need. */
 export function getIconTriangles(): FaceDefinition[] {
-  return SPIKES.map(({ sides, color }) => {
-    const radius = 1 / (2 * Math.sin(Math.PI / sides));
-    const height = REACH - Math.sqrt(dot3(CORNERS[0], CORNERS[0]) - radius ** 2);
-    const side = Math.hypot(radius, height);
+  return SPIKES.map(({ color }) => {
+    const side = length3(CORNERS[0]); // as from the middle to the corners
     return { ...createTriangleFaceDefinition(1, side, side)!, color };
   });
 }

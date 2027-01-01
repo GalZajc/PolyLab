@@ -420,7 +420,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     { mode: 'regular', title: 'Regular Magnet', shortcutAction: 'magnetTool' },
     { mode: 'vertex', title: 'Hinges + Vertices', shortcutAction: 'magnetVertexTool' },
     { mode: 'edge', title: 'Hinges + Edges', shortcutAction: 'magnetEdgeTool' },
-    { mode: 'equal', title: 'Equal Hinge Angles', shortcutAction: 'magnetEqualTool' }
+    { mode: 'equal', title: 'Equal Hinge Angles', shortcutAction: 'magnetEqualTool' },
+    { mode: 'auto', title: 'Whole Net', shortcutAction: 'magnetAutoTool' }
   ];
 
   const linkOptions: { tool: 'link' | 'linkNets'; title: TextKey; shortcutAction: ShortcutAction }[] = [
