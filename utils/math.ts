@@ -213,16 +213,6 @@ function constructPolygonFromSidesAndAngles(sideLengths: number[], interiorAngle
   return centerPolygon(vertices);
 }
 
-function generateTriangleFromAngles(angleA: number, angleB: number, angleC: number): Point2D[] | null {
-  const total = angleA + angleB + angleC;
-  if (Math.abs(total - 180) > 1e-6) return null;
-
-  const sideA = Math.sin((angleA * Math.PI) / 180);
-  const sideB = Math.sin((angleB * Math.PI) / 180);
-  const sideC = Math.sin((angleC * Math.PI) / 180);
-  return generateTriangleFromSides(sideA, sideB, sideC);
-}
-
 function generateIsoscelesTriangle(equalSideLength: number, baseLength: number): Point2D[] | null {
   return generateTriangleFromSides(equalSideLength, equalSideLength, baseLength);
 }
@@ -409,6 +399,7 @@ export interface ShapePreset {
   create: () => FaceDefinition | null;
 }
 
+/** One side of every face is exactly 1. mathematica/ExactNet.wl holds the same polygons. */
 export const catalanShapePresets: ShapePreset[] = [
   {
     id: 'triakis-tetrahedron',
@@ -433,11 +424,7 @@ export const catalanShapePresets: ShapePreset[] = [
     title: 'Triakis Octahedron',
     color: '#f97316',
     create: () => {
-      const triangle = generateTriangleFromAngles(
-        Math.acos(1 / 4 - SQRT2 / 2) * 180 / Math.PI,
-        Math.acos(1 / 2 + SQRT2 / 4) * 180 / Math.PI,
-        Math.acos(1 / 2 + SQRT2 / 4) * 180 / Math.PI
-      );
+      const triangle = generateTriangleFromSides(1, 2 - SQRT2, 2 - SQRT2);
       return triangle ? createCatalanPresetDefinition('triakis-octahedron', triangle, '#f97316') : null;
     }
   },
@@ -446,11 +433,7 @@ export const catalanShapePresets: ShapePreset[] = [
     title: 'Disdyakis Dodecahedron',
     color: '#fca5a5',
     create: () => {
-      const triangle = generateTriangleFromAngles(
-        Math.acos(1 / 6 - SQRT2 / 12) * 180 / Math.PI,
-        Math.acos(3 / 4 - SQRT2 / 8) * 180 / Math.PI,
-        Math.acos(1 / 12 + SQRT2 / 2) * 180 / Math.PI
-      );
+      const triangle = generateTriangleFromSides(1, (3 + 6 * SQRT2) / 14, (10 - SQRT2) / 14);
       return triangle ? createCatalanPresetDefinition('disdyakis-dodecahedron', triangle, '#fca5a5') : null;
     }
   },
@@ -459,11 +442,7 @@ export const catalanShapePresets: ShapePreset[] = [
     title: 'Disdyakis Triacontahedron',
     color: '#fb7185',
     create: () => {
-      const triangle = generateTriangleFromAngles(
-        Math.acos((7 - 4 * PHI) / 30) * 180 / Math.PI,
-        Math.acos((17 - 4 * PHI) / 20) * 180 / Math.PI,
-        Math.acos((2 + 5 * PHI) / 12) * 180 / Math.PI
-      );
+      const triangle = generateTriangleFromSides(1, (12 + 3 * SQRT5) / 22, (35 - 5 * SQRT5) / 44);
       return triangle ? createCatalanPresetDefinition('disdyakis-triacontahedron', triangle, '#fb7185') : null;
     }
   },
@@ -484,11 +463,7 @@ export const catalanShapePresets: ShapePreset[] = [
     title: 'Triakis Icosahedron',
     color: '#6366f1',
     create: () => {
-      const triangle = generateTriangleFromAngles(
-        Math.acos(-3 * PHI / 10) * 180 / Math.PI,
-        Math.acos((PHI + 7) / 10) * 180 / Math.PI,
-        Math.acos((PHI + 7) / 10) * 180 / Math.PI
-      );
+      const triangle = generateTriangleFromSides(1, (15 - SQRT5) / 22, (15 - SQRT5) / 22);
       return triangle ? createCatalanPresetDefinition('triakis-icosahedron', triangle, '#6366f1') : null;
     }
   },
@@ -497,11 +472,7 @@ export const catalanShapePresets: ShapePreset[] = [
     title: 'Pentakis Dodecahedron',
     color: '#2563eb',
     create: () => {
-      const triangle = generateTriangleFromAngles(
-        Math.acos((-8 + 9 * PHI) / 18) * 180 / Math.PI,
-        Math.acos((5 - PHI) / 6) * 180 / Math.PI,
-        Math.acos((5 - PHI) / 6) * 180 / Math.PI
-      );
+      const triangle = generateTriangleFromSides(1, (27 + 3 * SQRT5) / 38, (27 + 3 * SQRT5) / 38);
       return triangle ? createCatalanPresetDefinition('pentakis-dodecahedron', triangle, '#2563eb') : null;
     }
   },

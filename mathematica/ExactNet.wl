@@ -98,19 +98,27 @@ preset = With[{s = Sqrt[2], g = (1 + Sqrt[5])/2}, <|
 	"rhombus" :> parallelogram[1, 1, ArcCos[1/Sqrt[5]]],
 	"triakis-tetrahedron" :> fromSides[3/5, 3/5, 1],
 	"tetrakis-hexahedron" :> fromSides[3/4, 3/4, 1],
-	"triakis-octahedron" :> fromCosines[{1/4 - s/2, 1/2 + s/4, 1/2 + s/4}],
-	"disdyakis-dodecahedron" :> fromCosines[{1/6 - s/12, 3/4 - s/8, 1/12 + s/2}],
-	"disdyakis-triacontahedron" :> fromCosines[{(7 - 4 g)/30, (17 - 4 g)/20, (2 + 5 g)/12}],
+	"triakis-octahedron" :> fromSides[1, 2 - Sqrt[2], 2 - Sqrt[2]],
+	"disdyakis-dodecahedron" :> fromSides[1, (3 + 6 Sqrt[2])/14, (10 - Sqrt[2])/14],
+	"disdyakis-triacontahedron" :> fromSides[1, (12 + 3 Sqrt[5])/22, (35 - 5 Sqrt[5])/44],
 	"rhombic-dodecahedron" :> parallelogram[1, 1, ArcCos[1/3]],
 	"rhombic-triacontahedron" :> parallelogram[1, 1, ArcCos[1/Sqrt[5]]],
-	"triakis-icosahedron" :> fromCosines[{-3 g/10, (g + 7)/10, (g + 7)/10}],
-	"pentakis-dodecahedron" :> fromCosines[{(-8 + 9 g)/18, (5 - g)/6, (5 - g)/6}],
+	"triakis-icosahedron" :> fromSides[1, (15 - Sqrt[5])/22, (15 - Sqrt[5])/22],
+	"pentakis-dodecahedron" :> fromSides[1, (27 + 3 Sqrt[5])/38, (27 + 3 Sqrt[5])/38],
 	"deltoidal-icositetrahedron" :> kite[1, 2 - 1/s, ArcCos[-1/4 - s/8]],
 	"deltoidal-hexecontahedron" :> kite[1, (7 + Sqrt[5])/6, ArcCos[(-5 - 2 Sqrt[5])/20]],
 	"pentagonal-icositetrahedron" :> With[{t = tribonacci, o = ArcCos[(1 - tribonacci)/2]},
 		turtle[{(t + 1)/2, 1, 1, 1, (t + 1)/2}, {ArcCos[2 - t], o, o, o, o}]],
 	"pentagonal-hexecontahedron" :> With[{x = dualXi, o = ArcCos[-dualXi/2]},
 		turtle[{(1 + x)/(2 - x^2), 1, 1, 1, (1 + x)/(2 - x^2)}, {ArcCos[-g^2 x/2 + g], o, o, o, o}]]|>];
+
+(* The sizes of five of these triangles in nets drawn before one side was made 1. *)
+presetBefore = With[{s = Sqrt[2], g = (1 + Sqrt[5])/2}, <|
+	"triakis-octahedron" :> fromCosines[{1/4 - s/2, 1/2 + s/4, 1/2 + s/4}],
+	"disdyakis-dodecahedron" :> fromCosines[{1/6 - s/12, 3/4 - s/8, 1/12 + s/2}],
+	"disdyakis-triacontahedron" :> fromCosines[{(7 - 4 g)/30, (17 - 4 g)/20, (2 + 5 g)/12}],
+	"triakis-icosahedron" :> fromCosines[{-3 g/10, (g + 7)/10, (g + 7)/10}],
+	"pentakis-dodecahedron" :> fromCosines[{(-8 + 9 g)/18, (5 - g)/6, (5 - g)/6}]|>];
 
 (* A triangle from any three values, refined from the sides the app found. *)
 triangleFromGiven[given_List, sides_List] := Module[{a, b, c, area, measure, values, solution},
@@ -660,7 +668,9 @@ exactNet[input_] := Module[{faces = input["faces"], hinges, polygons = <||>, exa
 		drawn = N[face["points"]];
 		key = {face["shape"], Round[drawn, 1.*^-7]};
 		fitted = Lookup[cache, Key[key], cache[key] = Module[{canonical = canonicalPolygon[face["shape"]], own = $Failed},
-			If[canonical =!= $Failed, own = fitPolygon[canonical, drawn]; If[own === $Failed, own = fitScaled[canonical, drawn]]];
+			If[canonical =!= $Failed, own = fitPolygon[canonical, drawn];
+				If[own === $Failed && KeyExistsQ[presetBefore, Lookup[face["shape"], "id", None]], own = fitPolygon[presetBefore[face["shape", "id"]], drawn]];
+				If[own === $Failed, own = fitScaled[canonical, drawn]]];
 			If[own === $Failed, polygonFromPoints[drawn], own]]];
 		exactFaces[k] = fitted =!= $Failed;
 		polygons[k] = If[fitted === $Failed, SetPrecision[drawn, $digits], fitted]],
