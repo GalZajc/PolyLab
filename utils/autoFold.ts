@@ -17,6 +17,7 @@ const OTHERS_TIME = 1000;          // ms, for finding another one after the firs
 const FLAT_TIME = 6000;            // ms, for one that also has corners in the middle of flat parts,
 const NONCONVEX_TIME = 20000;      // ms, and for a polyhedron that is not convex
 const NONCONVEX_OTHERS_TIME = 4000;
+const SHOWN_AFTER = 500;           // ms after the first polyhedron the best one so far is shown, while others are still looked for
 const MAX_SHAPES = 6;
 const MAX_TURN = 4 * Math.PI;      // angles around a corner that is not convex
 const MAX_SUMS = 20000;            // different sums of angles that are listed
@@ -39,6 +40,8 @@ export interface ClosedShapes {
   isConvex: boolean;
   /** Not everything was tried. */
   isCut: boolean;
+  /** The search goes on. The shapes so far stay the first ones. */
+  isGoingOn?: boolean;
   problem?: 'holes' | 'lengths';
 }
 
@@ -101,8 +104,10 @@ class Gluer {
   private isCut = false;
   private found: { folds: number[]; volume: number }[] = [];
   private tried = new Set<string>();
+  private firstFoundAt = 0;
+  private shownCount = 0;                      // of the polyhedra that are already shown
 
-  constructor(private readonly net: PolyNet, faceIds: string[]) {
+  constructor(private readonly net: PolyNet, faceIds: string[], private readonly onFirst?: (shapes: ClosedShapes) => void) {
     const sideOf = new Map<string, number>();
     const orientation = new Map<string, number>();
     const classes: number[] = [];
@@ -157,11 +162,23 @@ class Gluer {
         this.tryAgain(othersTime);
       }
       if (this.found.length === 0) continue;
-      this.found.sort((a, b) => b.volume - a.volume);
-      const shapes = this.found.map(({ folds }) => Object.fromEntries(this.hinges.map(({ id, side, sign }) => [id, sign * folds[side] * 180 / Math.PI])));
-      return { shapes, isConvex: round !== 'nonconvex', isCut: this.isCut };
+      return this.getShapes();
     }
     return { shapes: [], isConvex: false, isCut: this.isCut };
+  }
+
+  /** What is found, the largest first, but after those that are already shown. */
+  private getShapes(): ClosedShapes {
+    this.found = [...this.found.slice(0, this.shownCount), ...this.found.slice(this.shownCount).sort((a, b) => b.volume - a.volume)];
+    const shapes = this.found.map(({ folds }) => Object.fromEntries(this.hinges.map(({ id, side, sign }) => [id, sign * folds[side] * 180 / Math.PI])));
+    return { shapes, isConvex: this.round !== 'nonconvex', isCut: this.isCut };
+  }
+
+  private showFirst() {
+    if (!this.onFirst || this.shownCount > 0 || this.found.length === 0 || performance.now() < this.firstFoundAt + SHOWN_AFTER) return;
+    const shapes = this.getShapes();
+    this.shownCount = this.found.length;
+    this.onFirst({ ...shapes, isGoingOn: true });
   }
 
   private prepare(): ClosedShapes['problem'] {
@@ -400,6 +417,7 @@ class Gluer {
   /** False if it was clear at once that this does not lead on. */
   private search(othersTime: number): boolean {
     if (this.found.length >= MAX_SHAPES) return true;
+    this.showFirst();
     if (performance.now() > this.until) { this.isCut = true; return true; }
     const settledBefore = this.trail.length;
     const isFine = this.spread();
@@ -676,7 +694,10 @@ class Gluer {
     this.tried.add(key);
     if (!isConvexRound && runsThroughItself(placed, this.faces.map(({ first, points }) => points.map((_, k) => edgeOf[first + k])))) return false;
     this.found.push({ folds: bySide.map(fold => sign * fold), volume: Math.abs(volume) });
-    if (this.found.length === 1) this.until = performance.now() + othersTime;
+    if (this.found.length === 1) {
+      this.firstFoundAt = performance.now();
+      this.until = this.firstFoundAt + othersTime;
+    }
     return isConvexRound; // a convex polyhedron is the only one with this gluing
   }
 
@@ -685,6 +706,7 @@ class Gluer {
     for (let attempt = NONCONVEX_STARTS; this.gluings.length > 0; attempt += 1) {
       for (const gluing of this.gluings) {
         if (this.found.length >= MAX_SHAPES) return;
+        this.showFirst();
         if (performance.now() > this.until || attempt > MAX_STARTS) { this.isCut = true; return; }
         this.tryAngles(gluing, attempt, othersTime);
       }
@@ -914,4 +936,5 @@ function overlapInPlane(a: Vec[], b: Vec[], normal: Vec): boolean {
   return cuts || contains(first, second[0]) || contains(second, first[0]);
 }
 
-export const findClosedShapes = (net: PolyNet, faceId: string): ClosedShapes => new Gluer(net, [...getConnectedComponent(net, faceId)]).solve();
+/** Calls onFirst if the search goes on for a while after something was found. */
+export const findClosedShapes = (net: PolyNet, faceId: string, onFirst?: (shapes: ClosedShapes) => void): ClosedShapes => new Gluer(net, [...getConnectedComponent(net, faceId)], onFirst).solve();

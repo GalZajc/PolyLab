@@ -84,7 +84,7 @@ Cuts are found in `utils/cuts.ts`. Rings are folded in `utils/ringFold.ts` and b
 
 ## Automatic Magnet
 
-Click a net, or select it first, and it folds into a closed polyhedron that does not run through itself. `←` and `→` fold it to the other side, and show other shapes if the net closes in more than one way. `Esc` stops a search.
+Click a net, or select it first, and it folds into a closed polyhedron that does not run through itself. `←` and `→` fold it to the other side, and show other shapes if the net closes in more than one way. A circle turns in both views while it searches, and the first shape is folded as soon as it is known, while others are still looked for. `Esc` stops a search.
 
 It glues the open edges in pairs and folds step by step: as soon as a corner is closed from which at most three angles are unknown, these follow from the others, mostly in two ways, and the next corners follow from them. What does not fit is taken back. Only angles that are left in the end are looked for all at once, which works for small bodies. Convex polyhedra come first. Others are found in seconds, up to about 80 faces, if most of their corners follow from each other. The search ends after about 50 seconds and may miss a shape that exists. The method is in `utils/autoFold.ts` and `utils/cornerFold.ts`, with the parameters at the top.
 

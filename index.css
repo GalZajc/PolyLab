@@ -353,3 +353,7 @@ input[type="number"] {
     transform: translateX(200%);
   }
 }
+
+/* Appears only if it takes longer */
+.busy-sign { animation: busy-sign 0.15s 0.25s both; }
+@keyframes busy-sign { from { opacity: 0; } }

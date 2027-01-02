@@ -38,7 +38,7 @@ import { getRingFold, RingFold } from './utils/ringFold';
 import { getHinges, getRingMagnetPreview } from './utils/ringMagnet';
 import type { ClosedShapes } from './utils/autoFold';
 import { loadTutorialState } from './utils/tutorialState';
-import { Cuboid, Calculator } from 'lucide-react';
+import { Cuboid, Calculator, LoaderCircle } from 'lucide-react';
 
 const Tutorial = lazy(() => import('./components/Tutorial')); // its steps are loaded only when it is shown
 
@@ -84,6 +84,13 @@ interface RingResult {
   isPicked: boolean; // another shape than the nearest one was asked for
   status: 'searching' | 'done' | 'impossible';
 }
+
+/** A turning circle in the middle of a view while something is being computed. Short searches end before it shows. */
+const BusySign = ({ uiTheme }: { uiTheme: string }) => (
+  <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
+    <div role="status" className="menu-panel busy-sign rounded-full border border-gray-200 bg-white p-3 text-blue-600 shadow-lg"><LoaderCircle size={44} className="animate-spin" /></div>
+  </div>
+);
 
 interface LastMagnetAction {
   baseNet: PolyNet;
@@ -325,6 +332,8 @@ const App: React.FC = () => {
   const [equalAngleTarget, setEqualAngleTarget] = useState<'edge' | 'vertex'>('vertex'); // what is picked to meet
   const [equalAngleProblem, setEqualAngleProblem] = useState<string | null>(null); // why the pairs picked so far give no shape
   const [netToFold, setNetToFold] = useState<string | null>(null); // a face of the net that the automatic magnet is folding
+  const [seeksOtherShapes, setSeeksOtherShapes] = useState(false); // after the first one is folded
+  const otherShapesWorkerRef = useRef<Worker | null>(null);
   const [lastMagnetAction, setLastMagnetAction] = useState<LastMagnetAction | null>(null);
   
   const [activeShape, setActiveShape] = useState<ShapeType | null>(null);
@@ -1667,7 +1676,15 @@ const App: React.FC = () => {
     if (candidates.length > 1) applyMagnetShape(lastMagnetAction.baseNet, candidates, (index + step + candidates.length) % candidates.length, replaceHistory);
   }, [applyMagnetShape, magnetShapes, lastMagnetAction, replaceHistory]);
 
+  const stopSeekingOtherShapes = useCallback(() => {
+    otherShapesWorkerRef.current?.terminate();
+    otherShapesWorkerRef.current = null;
+    setSeeksOtherShapes(false);
+  }, []);
+  useEffect(() => { if (!magnetShapes || magnetMode !== 'auto') stopSeekingOtherShapes(); }, [magnetShapes, magnetMode, stopSeekingOtherShapes]);
+
   // The automatic magnet searches beside the window. Another tool, another click or a change of the net ends that.
+  // The first shape is folded as soon as it is known, and others may come after it.
   useEffect(() => {
     if (!netToFold || activeTool !== 'magnet' || magnetMode !== 'auto' || !net.faces[netToFold]) {
       setNetToFold(null);
@@ -1675,27 +1692,39 @@ const App: React.FC = () => {
     }
     focus3DNetOnFace(netToFold);
     setLastMagnetAction(null);
+    stopSeekingOtherShapes();
+    let shownCount = 0;
     const worker = new Worker(new URL('./utils/autoFold.worker.ts', import.meta.url), { type: 'module' });
     const fail = (text: string) => { setNetToFold(null); setMessage(text); };
-    worker.onmessage = ({ data: { shapes, problem, isCut } }: MessageEvent<ClosedShapes>) => {
+    // Folded to the side where the net is folded already, and as the next shape to the other side.
+    const createCandidates = (shapes: ClosedShapes['shapes']) => shapes.flatMap(shape => {
+      const turn = net.connections.reduce((sum, { id, foldAngle = 0 }) => sum + (id in shape ? Math.sign(foldAngle) : 0), 0) > 0 ? 1 : -1;
+      const side = Math.sign(Object.values(shape).reduce((sum, angle) => sum + angle, 0)) || 1;
+      return [turn * side, -turn * side].map(sign => ({
+        angles: [],
+        updates: net.connections.flatMap(({ id, foldAngle = 0 }) => (id in shape ? [{ connId: id, delta: sign * shape[id] - foldAngle }] : []))
+      }));
+    });
+    worker.onmessage = ({ data: { shapes, problem, isCut, isGoingOn } }: MessageEvent<ClosedShapes>) => {
+      if (shownCount > 0) {
+        const others = createCandidates(shapes.slice(shownCount));
+        if (others.length > 0) setLastMagnetAction(prev => (prev?.baseNet === net && prev.shapes ? { ...prev, shapes: { ...prev.shapes, candidates: [...prev.shapes.candidates, ...others] } } : prev));
+        return stopSeekingOtherShapes();
+      }
       if (problem === 'lengths') return fail(t('This net cannot be closed, because its open edges have no partners of the same length.'));
       if (problem === 'holes') return fail(t('This net cannot be closed, because its faces already form a loop.'));
       if (shapes.length === 0) return fail(t(isCut ? 'No closed polyhedron was found in time. With larger nets this can happen.' : 'No closed polyhedron was found for this net.'));
       setNetToFold(null);
-      // Folded to the side where the net is folded already, and as the next shape to the other side.
-      const turn = net.connections.reduce((sum, { id, foldAngle = 0 }) => sum + (id in shapes[0] ? Math.sign(foldAngle) : 0), 0) > 0 ? 1 : -1;
-      const candidates = shapes.flatMap(shape => {
-        const side = Math.sign(Object.values(shape).reduce((sum, angle) => sum + angle, 0)) || 1;
-        return [turn * side, -turn * side].map(sign => ({
-          angles: [],
-          updates: net.connections.flatMap(({ id, foldAngle = 0 }) => (id in shape ? [{ connId: id, delta: sign * shape[id] - foldAngle }] : []))
-        }));
-      });
-      return applyMagnetShape(net, candidates, 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
+      if (isGoingOn) {
+        shownCount = shapes.length;
+        otherShapesWorkerRef.current = worker;
+        setSeeksOtherShapes(true);
+      }
+      return applyMagnetShape(net, createCandidates(shapes), 0, nextNet => pushHistory(nextNet, new Set(), new Set()));
     };
-    worker.onerror = ({ message: text }) => fail(text || t('No closed polyhedron was found for this net.'));
+    worker.onerror = ({ message: text }) => (shownCount > 0 ? stopSeekingOtherShapes() : fail(text || t('No closed polyhedron was found for this net.')));
     worker.postMessage({ net, faceId: netToFold });
-    return () => worker.terminate();
+    return () => { if (shownCount === 0) worker.terminate(); };
   }, [netToFold, net, activeTool, magnetMode]);
 
   const handleReverseLastMagnet = useCallback(() => {
@@ -2522,6 +2551,7 @@ const App: React.FC = () => {
 
         {(activeTool !== 'select' || cutQuestion) && (
           <div className="absolute top-4 left-4 z-20 bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium pointer-events-none">
+             {(netToFold || seeksOtherShapes) && <LoaderCircle size={14} className="mr-2 -mt-0.5 inline animate-spin" />}
              {cutQuestion ? t('Where is it cut? Click the edges to cut (dashed), or none. Enter confirms, Esc cancels') : <>
              {isLinking && linkSource && t('Select the second edge. A click in the middle of another face shows its net in 3D')}
              {activeTool === 'link' && !linkSource && t('Select Source Edge, then Target Edge')}
@@ -2600,6 +2630,7 @@ const App: React.FC = () => {
               edgeMarkWidth={otherSettings.edgeMarkWidth2D}
               vertexMarkRadius={otherSettings.vertexMarkRadius2D}
             />
+            {netToFold && <BusySign uiTheme={uiTheme} />}
             {isCanvasCovered && (
               <div className={`absolute inset-0 z-20 ${uiTheme === 'dark' ? 'ui-theme-dark' : ''}`}>
                 <div className="menu-panel flex h-full items-center justify-center bg-white p-4 text-center text-sm text-gray-500">{t('This step is solved in 3D.')}</div>
@@ -2656,6 +2687,7 @@ const App: React.FC = () => {
                     pivotInCentroid={otherSettings.pivotInCentroid}
                     isFrozenRef={isSplitMovingRef}
                   />
+                  {netToFold && <BusySign uiTheme={uiTheme} />}
               </div>
             </>
           )}
