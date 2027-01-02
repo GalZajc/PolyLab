@@ -1,5 +1,10 @@
 # PolyLab Beta
 
+![PolyLab 2D and 3D polygon net editor](Images/program.png)
+
+> A portable 2D/3D polygon net editor for designing, folding, coloring, printing, and exporting polyhedral nets.
+> **Download / Releases:** [GitHub Releases](https://github.com/GalZajc/PolyLab/releases) · **Platform:** Windows (Electron) · **Exact math export:** Mathematica MX
+
 PolyLab is a 2D/3D polygon net editor for designing, folding, coloring, printing, and exporting polyhedral nets. The current build is the first beta-quality version: the core workflow is in place, the advanced tools are usable, and the app is stable enough to document and test more seriously.
 
 ## Main Features
